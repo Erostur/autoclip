@@ -217,7 +217,7 @@ def _rejection_reason(error: BaseException, fallback_reason: str) -> str:
 
 
 def build_posts(title: str, lines: list[str], platforms: list[str], *, source: str = '',
-                hook: str = '', research_context: dict[str, Any] | None = None,
+                hook: str = '', intro_text: str = '', research_context: dict[str, Any] | None = None,
                 burned_language: str | None = None,
                 requested_language: str | None = None,
                 ui_locale: str | None = None,
@@ -259,6 +259,7 @@ def build_posts(title: str, lines: list[str], platforms: list[str], *, source: s
     payload = {
         'title_hint': title,
         'opening_hook': _clean(hook)[:240],
+        'factual_intro_context': _clean(intro_text)[:180],
         'source': source,
         'lines': text,
         'research_context': research_context or {"available": False, "reason": "not_supplied"},
