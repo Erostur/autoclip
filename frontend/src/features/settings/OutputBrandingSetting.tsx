@@ -10,8 +10,10 @@ type CustomOutroInfo = {
   name: string
   duration_seconds: number
   applied_duration_seconds: number
+  is_default?: boolean
+  custom_available?: boolean
 }
-type LogoInfo = { available: boolean; name: string }
+type LogoInfo = { available: boolean; name: string; is_default?: boolean; custom_available?: boolean }
 type Branding = {
   enabled: boolean
   logo_enabled: boolean
@@ -143,20 +145,20 @@ export default function OutputBrandingSetting() {
   return <>
     <OutputBrandingSwitch
       label={t('Otomatik outro ekle')}
-      hint={t('Her yeni videonun sonuna seçtiğiniz outro videosunu ekler. Özel video yoksa AutoClip kapanış animasyonu kullanılır.')}
+      hint={t('Her yeni videonun sonuna seçtiğiniz outro videosunu ekler. Özel video yoksa EKRAN KESİTİ kanalının hazır 3 saniyelik Outro videosu eklenir.')}
     />
     <Row label={t('Kendi outro videon')} hint={t('MP4, MOV, M4V, MKV veya WebM · En fazla 100 MB · Videonun sonuna ilk 3 saniyesi eklenir.')}>
       <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 8 }}>
         <input ref={fileRef} type="file" accept="video/mp4,video/quicktime,video/x-m4v,video/x-matroska,video/webm,.mp4,.mov,.m4v,.mkv,.webm" disabled={busy} onChange={event => void upload(event.target.files?.[0])} />
-        {info?.available && <span>{t('Yüklü outro')} · {info.duration_seconds.toFixed(1)} sn · {t('Son 3 saniye kullanılır')}</span>}
-        {info?.available && <Btn size="sm" variant="danger" disabled={busy} onClick={() => void remove()}>{t('Özel outroyu kaldır')}</Btn>}
+        {info?.available && <span>{info.is_default ? t('Hazır EKRAN KESİTİ Outro') : t('Yüklü özel Outro')} · {info.duration_seconds.toFixed(1)} sn · {t('Son 3 saniye kullanılır')}</span>}
+        {info?.custom_available && <Btn size="sm" variant="danger" disabled={busy} onClick={() => void remove()}>{t('Özel outroyu kaldır (varsayılana dön)')}</Btn>}
       </div>
     </Row>
     <Row label={t('Kanal logosu')} hint={t('PNG, JPG veya WebP · En fazla 10 MB · Videonun üzerine filigran olarak uygulanır.')}>
       <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 8 }}>
         <input ref={logoRef} type="file" accept="image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp" disabled={busy} onChange={event => void uploadLogo(event.target.files?.[0])} />
-        {logo?.available && <span>{t('Yüklü kanal logosu')}: {logo.name}</span>}
-        {logo?.available && <Btn size="sm" variant="danger" disabled={busy} onClick={() => void removeLogo()}>{t('Logoyu kaldır')}</Btn>}
+        {logo?.available && <span>{logo.is_default ? t('Hazır varsayılan kanal logosu') : t('Yüklü özel kanal logosu')}: {logo.name}</span>}
+        {logo?.custom_available && <Btn size="sm" variant="danger" disabled={busy} onClick={() => void removeLogo()}>{t('Özel logoyu kaldır (varsayılana dön)')}</Btn>}
         <label style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
           <input type="checkbox" checked={branding.logo_enabled} disabled={!logo?.available || busy} onChange={event => void saveBranding({ logo_enabled: event.target.checked })} />
           {t('Kanal logosunu videolara ekle')}
