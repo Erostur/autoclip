@@ -26,7 +26,7 @@ logger = logging.getLogger(__name__)
 _unreadable_logged = False
 
 OUTRO_SECONDS = 1.8
-OUTRO_VERSION = "v6"
+OUTRO_VERSION = "v7"
 OUTRO_DIR = Path(__file__).resolve().parents[1] / 'assets' / 'outro'
 OUTRO_BACKGROUND = '0x080809'  # the animation's own background, for padding other aspect ratios
 _cache_lock = threading.Lock()
@@ -54,8 +54,16 @@ def custom_logo_path() -> Path:
 
 
 def get_custom_logo_info() -> dict:
-    path = custom_logo_path()
-    return {'available': path.is_file(), 'name': path.name if path.is_file() else ''}
+    custom = custom_logo_path()
+    if custom.is_file():
+        return {'available': True, 'name': custom.name, 'is_default': False, 'custom_available': True}
+    try:
+        from backend.services.default_channel_branding import ensure_default_branding_assets
+        default = ensure_default_branding_assets()['logo']
+        return {'available': default.is_file(), 'name': 'EKRAN KESİTİ varsayılan logosu', 'is_default': True, 'custom_available': False}
+    except Exception as error:
+        logger.warning('Default channel logo could not be generated: %s', type(error).__name__)
+        return {'available': False, 'name': '', 'is_default': True, 'custom_available': False}
 
 
 def install_custom_logo(source: Path) -> dict:
@@ -90,6 +98,9 @@ def remove_custom_logo() -> None:
 def _apply_channel_logo(source: Path, destination: Path, width: int, height: int) -> None:
     settings = load_settings()
     logo = custom_logo_path()
+    if not logo.is_file():
+        from backend.services.default_channel_branding import ensure_default_branding_assets
+        logo = ensure_default_branding_assets()['logo']
     if not settings.logo_enabled or not logo.is_file():
         raise FileNotFoundError('channel_logo_disabled_or_missing')
     size = max(16, round(width * settings.logo_size / 100))
@@ -131,7 +142,16 @@ def custom_outro_path() -> Path:
 def get_custom_outro_info() -> dict:
     path = custom_outro_path()
     if not path.is_file():
-        return {'available': False, 'name': '', 'duration_seconds': 0.0, 'applied_duration_seconds': 0.0}
+        try:
+            from backend.services.default_channel_branding import ensure_default_branding_assets
+            default = ensure_default_branding_assets()['outro']
+            if default.is_file():
+                return {'available': True, 'name': 'EKRAN KESİTİ varsayılan Outro', 'duration_seconds': 3.0,
+                        'applied_duration_seconds': 3.0, 'is_default': True, 'custom_available': False}
+        except Exception as error:
+            logger.warning('Default channel outro could not be generated: %s', type(error).__name__)
+        return {'available': False, 'name': '', 'duration_seconds': 0.0, 'applied_duration_seconds': 0.0,
+                'is_default': True, 'custom_available': False}
     try:
         raw = _ffmpeg([
             get_ffprobe_path(), '-v', 'error', '-show_entries', 'stream=codec_type:format=duration',
@@ -298,7 +318,14 @@ def _designed_outro(width: int, height: int, params: dict) -> Path | None:
     """Conform the user's uploaded outro when present; otherwise use the bundled animation."""
     custom = custom_outro_path()
     is_custom = custom.is_file()
-    asset = custom if is_custom else OUTRO_DIR / ('outro-vertical.mp4' if height > width else 'outro-horizontal.mp4')
+    if is_custom:
+        asset = custom
+    else:
+        try:
+            from backend.services.default_channel_branding import ensure_default_branding_assets
+            asset = ensure_default_branding_assets()['outro']
+        except Exception:
+            asset = OUTRO_DIR / ('outro-vertical.mp4' if height > width else 'outro-horizontal.mp4')
     if not asset.is_file():
         return None
     stat = asset.stat()
@@ -350,7 +377,7 @@ def append_outro(source: Path, destination: Path, *, width: int, height: int, en
     partial = destination.with_name(f'{destination.stem}.branding.part.mp4')
     partial.unlink(missing_ok=True)
     settings = load_settings()
-    logo_active = bool(settings.logo_enabled and custom_logo_path().is_file())
+    logo_active = bool(settings.logo_enabled)
     if not enabled and not logo_active:
         replace_file_with_retry(source, destination)
         return False
