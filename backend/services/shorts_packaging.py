@@ -110,60 +110,74 @@ def _collect_video_analytics() -> dict[str, Any]:
 
 
 def _competitor_research(clips: list[dict[str, Any]]) -> dict[str, Any]:
-    # One focused query per top candidate; keep the YouTube Data API search cost bounded.
+    # Two-to-three focused queries per clip: title, then grounded person/program combinations.
     rows: list[dict[str, Any]] = []
     queries: list[str] = []
     recent_after = (date.today() - timedelta(days=30)).isoformat() + "T00:00:00Z"
     for clip in clips[:5]:
         title = _clean(clip.get("generated_title") or clip.get("outline"))
+        transcript = _clean(clip.get("transcript") or "")
         if not title:
             continue
-        queries.append(title[:90])
-        try:
-            found = _yt_get(YT + "search", {
-                "part": "snippet", "type": "video", "q": title[:90], "order": "viewCount",
-                "publishedAfter": recent_after, "regionCode": "TR", "relevanceLanguage": "tr", "maxResults": 5,
-            }).get("items", [])
-            ids = []
-            for item in found:
-                vid = (item.get("id") or {}).get("videoId")
-                snippet = item.get("snippet") or {}
-                if not vid or _clean(snippet.get("title")).casefold() == title.casefold():
-                    continue
-                ids.append(vid)
-                rows.append({
-                    "video_id": vid, "title": snippet.get("title", ""), "channel": snippet.get("channelTitle", ""),
-                    "published_at": snippet.get("publishedAt", ""), "query": title[:90], "views": 0,
-                    "likes": 0, "comments": 0, "top_comments": [],
-                })
-            if ids:
-                stats = _yt_get(YT + "videos", {"part": "statistics", "id": ",".join(ids[:5])}).get("items", [])
-                stats_map = {x.get("id"): x.get("statistics") or {} for x in stats}
-                for row in rows:
-                    if row["video_id"] in stats_map:
-                        st = stats_map[row["video_id"]]
-                        row["views"] = int(st.get("viewCount") or 0)
-                        row["likes"] = int(st.get("likeCount") or 0)
-                        row["comments"] = int(st.get("commentCount") or 0)
-                for vid in ids[:2]:
-                    try:
-                        comments = _yt_get(YT + "commentThreads", {
-                            "part": "snippet", "videoId": vid, "maxResults": 4,
-                            "order": "relevance", "textFormat": "plainText",
-                        }).get("items", [])
-                        target = next((x for x in rows if x["video_id"] == vid), None)
-                        if target is not None:
-                            target["top_comments"] = [
-                                _clean(((x.get("snippet") or {}).get("topLevelComment") or {}).get("snippet", {}).get("textDisplay", ""))[:220]
-                                for x in comments
-                            ]
-                    except Exception:
-                        pass
-        except Exception:
-            continue
-    # Do not imply measured search volume; these are observed public video results only.
-    rows.sort(key=lambda x: x.get("views", 0), reverse=True)
-    return {"available": bool(rows), "queries": queries, "videos": rows[:15], "search_volume": "not_available_not_inferred"}
+        program = _clean(title.split("|", 1)[0]) if "|" in title else ""
+        people = _dedupe(_PROPER.findall(transcript + " " + title), 3)
+        clip_queries = [title[:90]]
+        for person in people:
+            if program and person.casefold() not in program.casefold():
+                clip_queries.append(f"{program} {person}"[:90])
+            else:
+                clip_queries.append(person[:90])
+        clip_queries = _dedupe(clip_queries, 3)
+        for query in clip_queries:
+            queries.append(query)
+            try:
+                found = _yt_get(YT + "search", {
+                    "part": "snippet", "type": "video", "q": query, "order": "viewCount",
+                    "publishedAfter": recent_after, "regionCode": "TR", "relevanceLanguage": "tr", "maxResults": 4,
+                }).get("items", [])
+                ids = []
+                for item in found:
+                    vid = (item.get("id") or {}).get("videoId")
+                    snippet = item.get("snippet") or {}
+                    if not vid or _clean(snippet.get("title")).casefold() == title.casefold():
+                        continue
+                    ids.append(vid)
+                    rows.append({
+                        "video_id": vid, "title": snippet.get("title", ""), "channel": snippet.get("channelTitle", ""),
+                        "published_at": snippet.get("publishedAt", ""), "query": query, "views": 0,
+                        "likes": 0, "comments": 0, "top_comments": [],
+                    })
+                if ids:
+                    stats = _yt_get(YT + "videos", {"part": "statistics", "id": ",".join(ids[:4])}).get("items", [])
+                    stats_map = {x.get("id"): x.get("statistics") or {} for x in stats}
+                    for row in rows:
+                        if row["video_id"] in stats_map:
+                            st = stats_map[row["video_id"]]
+                            row["views"] = int(st.get("viewCount") or 0)
+                            row["likes"] = int(st.get("likeCount") or 0)
+                            row["comments"] = int(st.get("commentCount") or 0)
+                    for vid in ids[:2]:
+                        try:
+                            comments = _yt_get(YT + "commentThreads", {
+                                "part": "snippet", "videoId": vid, "maxResults": 3,
+                                "order": "relevance", "textFormat": "plainText",
+                            }).get("items", [])
+                            target = next((x for x in rows if x["video_id"] == vid), None)
+                            if target is not None:
+                                target["top_comments"] = [
+                                    _clean(((x.get("snippet") or {}).get("topLevelComment") or {}).get("snippet", {}).get("textDisplay", ""))[:220]
+                                    for x in comments
+                                ]
+                        except Exception:
+                            pass
+            except Exception:
+                continue
+    unique = {}
+    for row in rows:
+        unique[row["video_id"]] = row
+    rows = sorted(unique.values(), key=lambda x: x.get("views", 0), reverse=True)
+    return {"available": bool(rows), "queries": _dedupe(queries, 15), "videos": rows[:20],
+            "search_volume": "not_available_not_inferred"}
 
 
 def collect_channel_analytics() -> dict[str, Any]:
@@ -174,10 +188,10 @@ def collect_channel_analytics() -> dict[str, Any]:
         return {"available": False, "reason": type(error).__name__}
 
 
-def collect_competitor_research(title: str) -> dict[str, Any]:
+def collect_competitor_research(title: str, transcript: str = "") -> dict[str, Any]:
     """Fetch a bounded set of recent high-view public videos and sample comments for one clip."""
     try:
-        return _competitor_research([{"generated_title": _clean(title)}])
+        return _competitor_research([{"generated_title": _clean(title), "transcript": _clean(transcript)}])
     except Exception as error:
         return {"available": False, "reason": type(error).__name__, "videos": []}
 
