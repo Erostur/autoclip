@@ -361,10 +361,11 @@ def build_posts(title: str, lines: list[str], platforms: list[str], *, source: s
                             continue
                         description = ''
                 if post_title:
-                    posts[platform] = {
-                        'title': post_title, 'description': description, 'tags': tags,
-                        'search_queries': search_queries, 'entities': entities, 'hashtags': hashtags,
-                    }
+                    posts[platform] = {'title': post_title, 'description': description, 'tags': tags}
+                    if research_context is not None:
+                        posts[platform].update({
+                            'search_queries': search_queries, 'entities': entities, 'hashtags': hashtags,
+                        })
             if mixed and attempt == 0:
                 reject_reason = 'mixed_language_title'
                 details = '；'.join(f'{p} 必须使用 {prompt_language_label(lang)}' for p, lang in mixed)
