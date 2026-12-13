@@ -112,3 +112,44 @@ def test_windows_font_paths_survive_the_drawtext_parser(monkeypatch):
     from backend.services import output_branding
     monkeypatch.setattr(output_branding, 'resolve_cjk_font', lambda: 'C:\\Windows\\Fonts\\msyh.ttc')
     assert output_branding._font_arg() == "fontfile='C\\:/Windows/Fonts/msyh.ttc'"
+
+
+
+def test_custom_outro_is_validated_trimmed_to_three_seconds_and_concatenated(source, tmp_path, monkeypatch):
+    from backend.services import output_branding
+
+    custom = tmp_path / 'custom.mov'
+    subprocess.run([
+        'ffmpeg', '-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i',
+        'color=c=red:s=640x360:d=4:r=30', '-f', 'lavfi', '-i', 'sine=f=660:d=4',
+        '-shortest', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-y', str(custom),
+    ], check=True)
+    target = tmp_path / 'saved-outro'
+    monkeypatch.setattr(output_branding, 'custom_outro_path', lambda: target)
+    info = output_branding.install_custom_outro(custom)
+    assert info['available'] is True
+    assert info['applied_duration_seconds'] == 3.0
+    output = tmp_path / 'final.mp4'
+    output_branding.append_outro(source, output, width=640, height=360, enabled=True)
+    result = probe(output)
+    assert 4.7 <= float(result['format']['duration']) <= 5.2
+    assert {stream['codec_type'] for stream in result['streams']} == {'video', 'audio'}
+
+
+def test_custom_outro_without_audio_gets_silent_audio_track(source, tmp_path, monkeypatch):
+    from backend.services import output_branding
+
+    custom = tmp_path / 'silent.mp4'
+    subprocess.run([
+        'ffmpeg', '-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i',
+        'color=c=red:s=640x360:d=2:r=30', '-c:v', 'libx264', '-pix_fmt', 'yuv420p',
+        '-an', '-y', str(custom),
+    ], check=True)
+    target = tmp_path / 'saved-outro'
+    monkeypatch.setattr(output_branding, 'custom_outro_path', lambda: target)
+    output_branding.install_custom_outro(custom)
+    final = tmp_path / 'final.mp4'
+    output_branding.append_outro(source, final, width=640, height=360, enabled=True)
+    result = probe(final)
+    assert {stream['codec_type'] for stream in result['streams']} == {'video', 'audio'}
+    assert 3.7 <= float(result['format']['duration']) <= 4.3
