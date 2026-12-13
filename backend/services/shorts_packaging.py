@@ -166,6 +166,22 @@ def _competitor_research(clips: list[dict[str, Any]]) -> dict[str, Any]:
     return {"available": bool(rows), "queries": queries, "videos": rows[:15], "search_volume": "not_available_not_inferred"}
 
 
+def collect_channel_analytics() -> dict[str, Any]:
+    """Fetch the user's own recent video metrics once per generation job."""
+    try:
+        return _collect_video_analytics()
+    except Exception as error:
+        return {"available": False, "reason": type(error).__name__}
+
+
+def collect_competitor_research(title: str) -> dict[str, Any]:
+    """Fetch a bounded set of recent high-view public videos and sample comments for one clip."""
+    try:
+        return _competitor_research([{"generated_title": _clean(title)}])
+    except Exception as error:
+        return {"available": False, "reason": type(error).__name__, "videos": []}
+
+
 def _parse_response(raw: Any) -> dict[str, Any]:
     if isinstance(raw, dict):
         return raw
