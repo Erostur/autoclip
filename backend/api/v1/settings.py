@@ -144,8 +144,13 @@ def delete_output_branding_logo():
 
 
 @router.put('/output-branding')
-def set_output_branding(body: output_branding.BrandingSettings):
-    return output_branding.save_settings(body)
+def set_output_branding(body: Dict[str, Any] = Body(...)):
+    current = output_branding.load_settings().model_dump()
+    try:
+        settings = output_branding.BrandingSettings.model_validate({**current, **body})
+        return output_branding.save_settings(settings)
+    except Exception as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
 
 
 @router.get('/output-captions')
