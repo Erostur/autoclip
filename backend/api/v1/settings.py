@@ -8,7 +8,7 @@ import json
 import logging
 from pathlib import Path
 from typing import Dict, Any, Optional, List, Literal
-from fastapi import APIRouter, HTTPException, Depends, Body, Query
+from fastapi import APIRouter, HTTPException, Depends, Body, Query, UploadFile, File
 from pydantic import BaseModel, ConfigDict, Field, validator
 
 logger = logging.getLogger(__name__)
@@ -59,6 +59,47 @@ from backend.services import labs_settings, output_branding, output_captions
 @router.get('/output-branding')
 def get_output_branding():
     return output_branding.load_settings()
+
+
+@router.get('/output-branding/custom')
+def get_custom_output_branding():
+    return output_branding.get_custom_outro_info()
+
+
+@router.post('/output-branding/custom')
+async def upload_custom_output_branding(file: UploadFile = File(...)):
+    import tempfile
+    suffix = Path(file.filename or '').suffix.lower()
+    if suffix not in {'.mp4', '.mov', '.m4v', '.mkv', '.webm'}:
+        raise HTTPException(status_code=415, detail='MP4, MOV, M4V, MKV veya WebM video yükleyin.')
+    temporary = None
+    try:
+        with tempfile.NamedTemporaryFile(prefix='autoclip-outro-', suffix=suffix, delete=False) as handle:
+            temporary = Path(handle.name)
+            total = 0
+            while True:
+                chunk = await file.read(1024 * 1024)
+                if not chunk:
+                    break
+                total += len(chunk)
+                if total > 100 * 1024 * 1024:
+                    raise HTTPException(status_code=413, detail='Outro dosyası en fazla 100 MB olabilir.')
+                handle.write(chunk)
+        return output_branding.install_custom_outro(temporary)
+    except HTTPException:
+        raise
+    except ValueError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
+    finally:
+        await file.close()
+        if temporary is not None:
+            temporary.unlink(missing_ok=True)
+
+
+@router.delete('/output-branding/custom')
+def delete_custom_output_branding():
+    output_branding.remove_custom_outro()
+    return output_branding.get_custom_outro_info()
 
 
 @router.put('/output-branding')
