@@ -324,7 +324,7 @@ def build_posts(title: str, lines: list[str], platforms: list[str], *, source: s
                 if _unsupported_executive_role(description, text):
                     # Keep valid title/tags and do not retry a model just for optional copy.
                     description = ''
-                tags = _tags(item.get('tags'), rules, evidence=text)
+                tags = _tags(item.get('tags'), rules, evidence=text if not source else None)
                 search_queries = _grounded_phrases(item.get('search_queries'), text, 8)
                 entities = _grounded_phrases(item.get('entities'), text, 10)
                 hashtags = _grounded_phrases(item.get('hashtags'), text, 8)
