@@ -256,7 +256,7 @@ export const settingsApi = {
   },
   deleteCustomOutputBranding: (): Promise<{ available: boolean; name: string; duration_seconds: number; applied_duration_seconds: number }> =>
     api.delete('/settings/output-branding/custom'),
-  getOutputBranding: (): Promise<{ enabled: boolean }> => api.get('/settings/output-branding'),
+  getOutputBranding: (): Promise<{ enabled: boolean; logo_enabled: boolean; logo_position: string; logo_size: number; logo_opacity: number }> => api.get('/settings/output-branding'),
   setOutputBranding: (enabled: boolean): Promise<{ enabled: boolean }> => api.put('/settings/output-branding', { enabled }),
   getOutputCaptions: (): Promise<{ enabled: boolean }> => api.get('/settings/output-captions'),
   setOutputCaptions: (enabled: boolean): Promise<{ enabled: boolean }> => api.put('/settings/output-captions', { enabled }),
