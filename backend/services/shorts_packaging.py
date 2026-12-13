@@ -39,7 +39,7 @@ def _yt_get(url: str, params: dict[str, Any]) -> dict[str, Any]:
     if not account:
         raise RuntimeError("youtube_channel_not_connected")
     headers = {"Authorization": "Bearer " + str(account["access"])}
-    response = requests.get(url, params=params, headers=headers, timeout=15)
+    response = requests.get(url, params=params, headers=headers, timeout=8)
     if response.status_code == 401:
         from backend.services import replay_channels
         replay_channels.refresh("youtube", account)
@@ -156,7 +156,7 @@ def _competitor_research(clips: list[dict[str, Any]]) -> dict[str, Any]:
                             row["views"] = int(st.get("viewCount") or 0)
                             row["likes"] = int(st.get("likeCount") or 0)
                             row["comments"] = int(st.get("commentCount") or 0)
-                    for vid in ids[:2]:
+                    for vid in ids[:1]:
                         try:
                             comments = _yt_get(YT + "commentThreads", {
                                 "part": "snippet", "videoId": vid, "maxResults": 3,
