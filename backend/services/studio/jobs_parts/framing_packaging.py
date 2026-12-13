@@ -291,6 +291,7 @@ def _posts_for(project_id, items, cache):
             platforms,
             source=cache.get('names', ''),
             hook=value.get('hook', ''),
+            intro_text=value.get('intro_text', ''),
             research_context=research_context,
             burned_language=cache.get('burned_language'),
             requested_language=value.get('language'),
