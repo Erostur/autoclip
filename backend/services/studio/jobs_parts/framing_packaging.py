@@ -243,16 +243,40 @@ def _posts_for(project_id, items, cache):
         clips.setdefault(_j._content_key(value), (value, []))[1].append(strategy_id)
     completed = {}
     completed_lock = Lock()
+    research_lock = Lock()
+    try:
+        from backend.services.shorts_packaging import collect_channel_analytics
+        channel_analytics = collect_channel_analytics()
+    except Exception as error:  # noqa: BLE001 - research never blocks a render
+        channel_analytics = {"available": False, "reason": type(error).__name__}
+    competitor_cache = {}
 
     def one(entry):
         key, (value, platforms) = entry
         lines = [line['text'] for line in packaging.draft_lines(cache['entries'], value['scenes'])]
         title = ((value.get('packaging') or {}).get('title_lines') and ''.join(value['packaging']['title_lines'])) or value.get('title', '')
+        # Bounded public YouTube research (one search query per clip, max 8 clips per batch).
+        research_context = {"channel_analytics": channel_analytics, "competitor_research": {"available": False, "reason": "limit_or_unavailable"}}
+        research_key = str(value.get('id') or key)
+        with research_lock:
+            cached_research = competitor_cache.get(research_key)
+        if cached_research is None and len(competitor_cache) < 8:
+            try:
+                from backend.services.shorts_packaging import collect_competitor_research
+                cached_research = collect_competitor_research(title)
+            except Exception as error:  # noqa: BLE001
+                cached_research = {"available": False, "reason": type(error).__name__, "videos": []}
+            with research_lock:
+                competitor_cache[research_key] = cached_research
+        if cached_research is not None:
+            research_context["competitor_research"] = cached_research
         posts = post_copy.build_posts(
             title,
             lines,
             platforms,
             source=cache.get('names', ''),
+            hook=value.get('hook', ''),
+            research_context=research_context,
             burned_language=cache.get('burned_language'),
             requested_language=value.get('language'),
             ui_locale=cache.get('ui_locale'),
