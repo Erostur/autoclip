@@ -93,7 +93,7 @@ export default function OutputBrandingSetting() {
           onChange={event => void upload(event.target.files?.[0])}
         />
         {info?.available && <span>{t('Yüklü outro')} · {info.duration_seconds.toFixed(1)} sn {info.duration_seconds > 3 ? t('(ilk 3 saniye kullanılır)') : ''}</span>}
-        {info?.available && <Btn size="sm" variant="secondary" disabled={busy} onClick={() => void remove()}>{t('Özel outroyu kaldır')}</Btn>}
+        {info?.available && <Btn size="sm" variant="danger" disabled={busy} onClick={() => void remove()}>{t('Özel outroyu kaldır')}</Btn>}
         {error && <span role="alert" style={{ color: 'var(--color-danger, #c33)' }}>{error}</span>}
       </div>
     </Row>
