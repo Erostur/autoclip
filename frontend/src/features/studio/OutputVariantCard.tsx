@@ -83,8 +83,9 @@ export default function OutputVariantCard({ projectId, variant, draft, job, onRe
       {draft?.hook && <p className="studio-output-hint"><strong>{t('İlk 3 saniye kancası')}:</strong> {draft.hook}</p>}
       {post?.seo_research && <p className="studio-output-hint">
         {t('SEO araştırması')}: {post.seo_research.channel_analytics_available ? t('kanal Analytics kullanıldı') : t('kanal Analytics erişilemedi')}
-        {' · '}{post.seo_research.competitor_video_count} {t('rakip video')}
-        {' · '}{post.seo_research.sampled_comment_count} {t('örnek yorum')}
+        {' · '}{post.seo_research.competitor_research_available
+          ? `${post.seo_research.competitor_video_count} ${t('rakip video')} · ${post.seo_research.sampled_comment_count} ${t('örnek yorum')}`
+          : t('rakip araştırması erişilemedi')}
       </p>}
       {hasOutro && <p className="studio-output-hint">
         {t('Kanal Outro videosu eklendi')}{' · '}
