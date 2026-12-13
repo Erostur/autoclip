@@ -34,7 +34,7 @@ logger = logging.getLogger(__name__)
 router = APIRouter()
 download_tasks: dict = {}
 
-DEFAULT_SUBTITLE_LANGS = ["zh-Hans", "zh", "en"]
+DEFAULT_SUBTITLE_LANGS = ["tr", "tr-TR", "tr-orig", "en", "en-US"]
 DOWNLOAD_PROGRESS_START = 30.0
 DOWNLOAD_PROGRESS_END = 60.0
 _WHISPER_FALLBACK_ERR = "本地 Whisper 生成字幕失败。请到「设置 → 默认模型 → 语音转字幕」确认模型已下载，并检查视频有可播放的音轨。"
@@ -42,9 +42,11 @@ _WHISPER_FALLBACK_ERR = "本地 Whisper 生成字幕失败。请到「设置 →
 
 def get_subtitle_langs() -> list:
     raw = os.getenv("AUTOCLIP_YT_SUBTITLE_LANGS", "")
-    return [s.strip() for s in raw.split(",") if s.strip()] or list(
-        DEFAULT_SUBTITLE_LANGS
-    )
+    configured = [s.strip() for s in raw.split(",") if s.strip()]
+    # Turkish is always tried first for this Turkish-first desktop workflow.
+    ordered = ["tr", "tr-TR"]
+    ordered.extend(item for item in configured if item.lower() not in {"tr", "tr-tr"})
+    return ordered or list(DEFAULT_SUBTITLE_LANGS)
 
 
 def _clean_yt_env(env: dict) -> dict:
@@ -298,8 +300,25 @@ async def process_youtube_download_task(
             project_id, 60.0, "视频下载完成，正在处理字幕..."
         )
         if not subtitle_path:
+            # Prefer YouTube-provided captions, including Turkish auto-generated captions.
             await update_project_download_progress(
-                project_id, 70.0, "正在使用Whisper生成字幕..."
+                project_id, 68.0, "YouTube otomatik altyazıları aranıyor..."
+            )
+            try:
+                subtitle_path = (
+                    await _try_youtube_subtitle_strategies(
+                        request.url, download_dir, request.browser
+                    )
+                    or None
+                )
+            except Exception as exc:
+                logger.info("YouTube caption retrieval unavailable: %s", type(exc).__name__)
+                subtitle_path = None
+
+        if not subtitle_path:
+            # Whisper is used only when YouTube does not expose usable captions.
+            await update_project_download_progress(
+                project_id, 72.0, "YouTube altyazısı bulunamadı; Whisper yedeği hazırlanıyor..."
             )
             try:
                 from ...utils.speech_recognizer import (
@@ -313,21 +332,10 @@ async def process_youtube_download_task(
                     )
                 )
                 await update_project_download_progress(
-                    project_id, 90.0, "字幕生成完成，正在准备处理..."
+                    project_id, 90.0, "Yedek altyazı hazır; proje hazırlanıyor..."
                 )
             except SpeechRecognitionError as exc:
-                whisper_err = str(exc)
-                try:
-                    subtitle_path = (
-                        await _try_youtube_subtitle_strategies(
-                            request.url, download_dir, request.browser
-                        )
-                        or None
-                    )
-                except Exception:
-                    subtitle_path = None
-                if not subtitle_path:
-                    subtitle_error = whisper_err
+                subtitle_error = str(exc)
             except Exception:
                 subtitle_path, subtitle_error = None, _WHISPER_FALLBACK_ERR
 
@@ -402,7 +410,7 @@ async def _try_youtube_subtitle_strategies(
 async def _try_download_with_different_formats(
     url: str, download_dir: Path, browser: Optional[str] = None
 ) -> str:
-    for fmt in ("srt", "vtt", "json3"):
+    for fmt in ("srt", "vtt"):
         try:
             opts = _apply_yt_opts(
                 {
