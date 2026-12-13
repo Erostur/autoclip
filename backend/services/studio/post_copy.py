@@ -238,6 +238,18 @@ def build_posts(title: str, lines: list[str], platforms: list[str], *, source: s
         for p in platforms
     }
     posts = {platform: fallback(title, platform, language=platform_languages[platform]) for platform in platforms}
+    research = research_context or {}
+    analytics = research.get('channel_analytics') if isinstance(research.get('channel_analytics'), dict) else {}
+    competitors = research.get('competitor_research') if isinstance(research.get('competitor_research'), dict) else {}
+    research_summary = {
+        'channel_analytics_available': bool(analytics.get('available')),
+        'competitor_research_available': bool(competitors.get('available')),
+        'competitor_video_count': len(competitors.get('videos') or []),
+        'sampled_comment_count': sum(len(item.get('top_comments') or []) for item in (competitors.get('videos') or []) if isinstance(item, dict)),
+        'search_volume': 'not_measured',
+    }
+    for post in posts.values():
+        post['seo_research'] = research_summary
     source = source.strip()[:120]
     text = ' '.join(lines)[:6000]
     if not platforms or not text.strip():
@@ -321,6 +333,8 @@ def build_posts(title: str, lines: list[str], platforms: list[str], *, source: s
                 reject_reason = 'mixed_language_title'
                 details = '；'.join(f'{p} 必须使用 {prompt_language_label(lang)}' for p, lang in mixed)
                 raise UserFacingError(f'语言不匹配：{details}')
+            for post in posts.values():
+                post['seo_research'] = research_summary
             return posts
         except (JobDurationExceeded, JobStopped, ProjectDeleted, ServiceRestarted):
             raise  # a stopped request is not malformed copy to regenerate
