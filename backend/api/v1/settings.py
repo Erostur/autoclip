@@ -102,6 +102,47 @@ def delete_custom_output_branding():
     return output_branding.get_custom_outro_info()
 
 
+@router.get('/output-branding/logo')
+def get_output_branding_logo():
+    return output_branding.get_custom_logo_info()
+
+
+@router.post('/output-branding/logo')
+async def upload_output_branding_logo(file: UploadFile = File(...)):
+    import tempfile
+    suffix = Path(file.filename or '').suffix.lower()
+    if suffix not in {'.png', '.jpg', '.jpeg', '.webp'}:
+        raise HTTPException(status_code=415, detail='Logo PNG, JPG veya WebP olmalı.')
+    temporary = None
+    try:
+        with tempfile.NamedTemporaryFile(prefix='autoclip-logo-', suffix=suffix, delete=False) as handle:
+            temporary = Path(handle.name)
+            total = 0
+            while True:
+                chunk = await file.read(1024 * 1024)
+                if not chunk:
+                    break
+                total += len(chunk)
+                if total > 10 * 1024 * 1024:
+                    raise HTTPException(status_code=413, detail='Logo dosyası en fazla 10 MB olabilir.')
+                handle.write(chunk)
+        return output_branding.install_custom_logo(temporary)
+    except HTTPException:
+        raise
+    except ValueError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
+    finally:
+        await file.close()
+        if temporary is not None:
+            temporary.unlink(missing_ok=True)
+
+
+@router.delete('/output-branding/logo')
+def delete_output_branding_logo():
+    output_branding.remove_custom_logo()
+    return output_branding.get_custom_logo_info()
+
+
 @router.put('/output-branding')
 def set_output_branding(body: output_branding.BrandingSettings):
     return output_branding.save_settings(body)
