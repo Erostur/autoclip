@@ -31,6 +31,25 @@ def probe(path: Path):
     return json.loads(raw)
 
 
+def test_default_channel_logo_and_three_second_outro_need_no_upload(tmp_path, monkeypatch):
+    from backend.services import default_channel_branding, output_branding
+
+    monkeypatch.setattr(default_channel_branding, 'get_data_directory', lambda: tmp_path)
+    assets = default_channel_branding.ensure_default_branding_assets()
+    assert assets['logo'].is_file() and assets['logo'].stat().st_size > 0
+    assert assets['outro'].is_file() and assets['outro'].stat().st_size > 0
+    result = probe(assets['outro'])
+    assert {stream['codec_type'] for stream in result['streams']} == {'video', 'audio'}
+    assert 2.95 <= float(result['format']['duration']) <= 3.05
+
+    monkeypatch.setattr(output_branding, 'custom_logo_path', lambda: tmp_path / 'missing-logo.png')
+    monkeypatch.setattr(output_branding, 'custom_outro_path', lambda: tmp_path / 'missing-outro.mp4')
+    assert output_branding.get_custom_logo_info()['is_default'] is True
+    assert output_branding.get_custom_logo_info()['available'] is True
+    assert output_branding.get_custom_outro_info()['is_default'] is True
+    assert output_branding.get_custom_outro_info()['available'] is True
+
+
 def test_append_outro_preserves_video_and_audio(source, tmp_path):
     from backend.services.output_branding import append_outro
 
