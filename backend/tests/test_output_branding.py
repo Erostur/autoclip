@@ -42,7 +42,7 @@ def test_append_outro_preserves_video_and_audio(source, tmp_path):
     assert output.exists() and output.stat().st_size > 0
     assert video['width'] == 640 and video['height'] == 360
     assert stream_types == {'video', 'audio'}
-    assert 3.6 <= float(result['format']['duration']) <= 4.1  # 2 s content + the 1.8 s designed outro
+    assert 4.7 <= float(result['format']['duration']) <= 5.2  # 2 s content + the 3 s branded channel outro
 
 
 def test_disabled_outro_moves_content_without_extra_second(source, tmp_path):
