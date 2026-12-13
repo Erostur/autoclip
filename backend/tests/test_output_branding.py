@@ -153,3 +153,28 @@ def test_custom_outro_without_audio_gets_silent_audio_track(source, tmp_path, mo
     result = probe(final)
     assert {stream['codec_type'] for stream in result['streams']} == {'video', 'audio'}
     assert 3.7 <= float(result['format']['duration']) <= 4.3
+
+
+
+def test_custom_channel_logo_is_burned_into_clips_even_when_outro_is_disabled(source, tmp_path, monkeypatch):
+    from PIL import Image
+    from backend.services import output_branding
+
+    logo_source = tmp_path / 'channel-logo.png'
+    Image.new('RGBA', (128, 128), (255, 0, 0, 220)).save(logo_source)
+    logo_target = tmp_path / 'stored-logo.png'
+    settings_file = tmp_path / 'branding.json'
+    monkeypatch.setattr(output_branding, 'custom_logo_path', lambda: logo_target)
+    monkeypatch.setattr(output_branding, 'settings_path', lambda: settings_file)
+    output_branding.install_custom_logo(logo_source)
+    output_branding.save_settings(output_branding.BrandingSettings(
+        enabled=False, logo_enabled=True, logo_position='top-left', logo_size=15, logo_opacity=0.7,
+    ))
+    final = tmp_path / 'logo-only.mp4'
+    applied = output_branding.append_outro(source, final, width=640, height=360, enabled=False)
+    assert applied is False
+    assert final.is_file() and final.stat().st_size > 0
+    assert source.is_file()
+    result = probe(final)
+    assert 1.8 <= float(result['format']['duration']) <= 2.2
+    assert {stream['codec_type'] for stream in result['streams']} == {'video', 'audio'}
