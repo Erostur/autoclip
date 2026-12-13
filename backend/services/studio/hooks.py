@@ -156,6 +156,20 @@ def _platform_tone_hint(strategy_id: str | None) -> str:
     return '克制有信息量，直接切入主题'
 
 
+def _grounded_intro(text: str, transcript: str) -> str:
+    cleaned = ' '.join((text or '').replace('\n', ' ').split()).strip(' "\'“”‘’')
+    if len(cleaned) > 180 or len(cleaned.split()) > 18:
+        return ''
+    words = [w.casefold() for w in re.findall(r'[^\W_]+', cleaned) if len(w) >= 3]
+    source = {w.casefold() for w in re.findall(r'[^\W_]+', transcript) if len(w) >= 3}
+    stop = {'bir', 'bu', 'şu', 've', 'ile', 'ama', 'için', 'gibi', 'daha', 'çok', 'the', 'and', 'for', 'with', 'that', 'this'}
+    meaningful = [w for w in words if w not in stop]
+    if not meaningful:
+        return ''
+    matched = sum(1 for word in set(meaningful) if word in source)
+    return cleaned if matched >= 1 and matched / len(set(meaningful)) >= 0.55 else ''
+
+
 def generate_hook_package(
     draft: Draft,
     cues: Sequence[tuple[float, float, str]],
@@ -192,9 +206,11 @@ def generate_hook_package(
         '3. recommended_style 仅限 editorial / comic / neon / frosted / arena / plain。\n'
         '4. 从 candidates 中挑选最多 3 个最适合剪到开头 0:00 先播 2-4 秒的高光原声 ID（highlights），'
         '严禁编造不存在的 ID 或时间戳。若 candidates 为空则返回空数组 []。\n'
+        '5. 另外生成 intro_text：一句 8-16 词的事实背景说明，必须由 transcript 直接支持；不要写“Giriş:”标签，'
+        '它只用于发布说明/SEO上下文，绝不作为画面大字烧录。\n'
         '严格返回 JSON 对象：'
         '{"variants":[{"angle":"contrarian|result|question","text":"...","recommended_style":"editorial"}],'
-        '"highlights":[{"id":"H1","reason":"一句话说明为什么抓人"}]}'
+        '"highlights":[{"id":"H1","reason":"一句话说明为什么抓人"}],"intro_text":"..."}'
     )
     payload = {
         'language': lang_hint,
@@ -282,7 +298,9 @@ def generate_hook_package(
             picks.append(candidates[1])
         highlights_out = [c.to_dict() for c in picks]
 
+    intro_text = _grounded_intro(str(raw.get('intro_text') or ''), transcript)
     return {
         'variants': variants_out,
         'highlights': highlights_out,
+        'intro_text': intro_text,
     }
