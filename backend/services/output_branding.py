@@ -273,9 +273,13 @@ def append_outro(source: Path, destination: Path, *, width: int, height: int, en
         replace_file_with_retry(source, destination)
         return False
     try:
+        source_seconds = _media_seconds(source)
+        if source_seconds is None or not math.isfinite(source_seconds) or source_seconds <= 0:
+            raise ValueError('source_duration_invalid')
         seconds = _append(source, partial, width, height)
         if not (isinstance(seconds, float) and math.isfinite(seconds) and seconds > 0):
             raise OutroDurationUnavailable('invalid_duration')
+        _validate_rendered_output(partial, source_seconds + seconds)
         replace_file_with_retry(partial, destination)
         if report is not None:
             report['outro_seconds'] = seconds
@@ -306,6 +310,22 @@ def _ffmpeg(cmd: list[str], timeout: float, **kwargs) -> subprocess.CompletedPro
     """
     from backend.core import project_cancellation
     return project_cancellation.run(cmd, check=True, capture_output=True, timeout=timeout, **kwargs)
+
+
+def _validate_rendered_output(path: Path, expected_minimum: float) -> None:
+    if not path.is_file() or path.stat().st_size <= 0:
+        raise ValueError('rendered_output_missing')
+    raw = _ffmpeg([
+        get_ffprobe_path(), '-v', 'error', '-show_entries', 'stream=codec_type:format=duration',
+        '-of', 'json', str(path),
+    ], timeout=30, text=True).stdout
+    data = json.loads(raw or '{}')
+    streams = data.get('streams', [])
+    if not any(item.get('codec_type') == 'video' for item in streams):
+        raise ValueError('rendered_output_has_no_video')
+    duration = float((data.get('format') or {}).get('duration') or 0)
+    if not math.isfinite(duration) or duration + 0.5 < expected_minimum:
+        raise ValueError('rendered_output_duration_invalid')
 
 
 def _media_seconds(path: Path) -> float | None:
