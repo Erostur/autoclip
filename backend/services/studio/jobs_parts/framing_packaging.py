@@ -1,5 +1,7 @@
 """Studio speaker framing, layout, audience titles, posts, cover design, AI covers, and packaging."""
 
+import hashlib
+import json
 import logging
 import uuid
 
@@ -250,6 +252,7 @@ def _posts_for(project_id, items, cache):
     except Exception as error:  # noqa: BLE001 - research never blocks a render
         channel_analytics = {"available": False, "reason": type(error).__name__}
     competitor_cache = {}
+    research_allowed = set(list(clips.keys())[:8])
 
     def one(entry):
         key, (value, platforms) = entry
@@ -260,7 +263,7 @@ def _posts_for(project_id, items, cache):
         research_key = str(value.get('id') or key)
         with research_lock:
             cached_research = competitor_cache.get(research_key)
-        if cached_research is None and len(competitor_cache) < 8:
+        if cached_research is None and key in research_allowed:
             try:
                 from backend.services.shorts_packaging import collect_competitor_research
                 cached_research = collect_competitor_research(title)
@@ -270,6 +273,18 @@ def _posts_for(project_id, items, cache):
                 competitor_cache[research_key] = cached_research
         if cached_research is not None:
             research_context["competitor_research"] = cached_research
+        # Persist the actual evidence for later audit; the card shows a concise availability summary.
+        try:
+            from backend.core.path_utils import get_project_directory
+            research_dir = get_project_directory(project_id) / "seo-research"
+            research_dir.mkdir(parents=True, exist_ok=True)
+            research_key = hashlib.sha1((research_key + title).encode("utf-8")).hexdigest()[:16]
+            (research_dir / f"{research_key}.json").write_text(
+                json.dumps({"title": title, "hook": value.get("hook", ""), **research_context},
+                           ensure_ascii=False, indent=2), encoding="utf-8"
+            )
+        except Exception as error:  # noqa: BLE001 - evidence archive is best-effort
+            logger.warning('SEO research archive skipped: %s', type(error).__name__)
         posts = post_copy.build_posts(
             title,
             lines,
