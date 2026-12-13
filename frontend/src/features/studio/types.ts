@@ -122,9 +122,10 @@ export interface HookHighlight {
 export interface HookPackage {
   variants: HookVariant[]
   highlights: HookHighlight[]
+  intro_text?: string
 }
 export interface Draft {
-  id: string; title: string; hook: string; scenes: Scene[]; language: Language
+  id: string; title: string; hook: string; intro_text?: string; scenes: Scene[]; language: Language
   aspect: 'original' | 'portrait' | 'landscape'; layout: 'fit' | 'crop' | 'blur' | 'window'
   crop_x?: number; title_style?: 'plain' | 'impact' | 'card' | 'comic' | 'neon' | 'arena' | 'editorial' | 'pixel' | 'frosted'
   title_template_version?: 1 | 2 | 3 | 4 | 5 | 6; title_motion?: boolean; title_scale?: number; title_y?: number; title_accent?: string | null
