@@ -57,12 +57,14 @@ TAG_CHARS = 20
 POST_COPY_BUDGET_SEC = 120
 
 PROMPT = (
-    '你是短视频运营编辑。根据这段视频的字幕 lines 与参考标题 title_hint，为 platforms 里的每个平台写发布文案。'
+    '你是短视频运营与 YouTube SEO 编辑。根据 lines（真实字幕）、title_hint、opening_hook 和 research_context，为 platforms 写发布文案。'
     'rules 给出每个平台的语言、标题字数上限、描述字数上限、话题数量与风格。'
-    '要求：忠于原文，不编造事实和数据，不夸大；标题与描述用该平台要求的语言；tags 是不带 # 的话题词，具体到人物、领域或观点，'
-    '不要「干货」「必看」这类泛词；source 是已知素材出处（节目或频道名）。'
-    'source 为空时不写出处、节目名、频道名，不用空括号占位，也不根据人物或话题猜测；'
-    '人物身份和经历只用 lines 中明确给出的事实，不根据 title_hint 补充身份。'
+    '标题要优先使用开场 hook 的悬念/反差/结果角度，但必须忠于原文；描述首句应直接交代看点，不能写空泛引流语。'
+    'research_context 可能包含频道自身近期 Analytics、近 30 天 YouTube 搜索结果中的高观看视频及其公开评论。'
+    '只在证据与当前 lines 明确同一人物/节目/事件时借鉴竞争视频标题结构和观众关注点；不要把其他视频的人名、节目、事件带进来。'
+    'views/likes/comments 是观察到的公开数据，不是搜索量；不得声称搜索量、热度趋势或排名，除非输入中有可验证数据。'
+    '忠于原文，不编造事实、日期、身份或数据，不夸大；tags 是不带 # 的话题词，具体到人物、节目、事件和观点。'
+    'source 为空时不写出处、节目名、频道名，不用空括号占位，也不根据人物或话题猜测；人物身份只用 lines 中明确给出的事实。'
     'source 为空时 tags 只使用 lines 中出现的原词，不翻译或猜测人物、公司名称；可以少于建议数量。'
     '只返回 JSON：{"posts":{"平台id":{"title":"...","description":"...","tags":["..."]}}}'
 )
@@ -215,6 +217,7 @@ def _rejection_reason(error: BaseException, fallback_reason: str) -> str:
 
 
 def build_posts(title: str, lines: list[str], platforms: list[str], *, source: str = '',
+                hook: str = '', research_context: dict[str, Any] | None = None,
                 burned_language: str | None = None,
                 requested_language: str | None = None,
                 ui_locale: str | None = None,
@@ -243,8 +246,10 @@ def build_posts(title: str, lines: list[str], platforms: list[str], *, source: s
         from backend.services.studio.intelligence import text_json as call
     payload = {
         'title_hint': title,
+        'opening_hook': _clean(hook)[:240],
         'source': source,
         'lines': text,
+        'research_context': research_context or {"available": False, "reason": "not_supplied"},
         'platforms': platforms,
         'rules': {
             p: {
