@@ -56,7 +56,8 @@ def _clean(value: Any) -> str:
 
 
 def _grounded(value: str, source: str) -> bool:
-    words = [w.casefold() for w in _WORDS.findall(_clean(value))]
+    normalized = re.sub(r"(?<=[a-zçğıöşü])(?=[A-ZÇĞİÖŞÜ])", " ", _clean(value))
+    words = [w.casefold() for w in _WORDS.findall(normalized)]
     words = [w for w in words if len(w) >= 3 and w not in _GENERIC]
     source_words = {w.casefold() for w in _WORDS.findall(_clean(source))}
     if not words:
@@ -247,7 +248,8 @@ def enrich_selected_clips(clips: list[dict[str, Any]], verified_clips: list[Any]
             continue
         transcript = source["transcript"]
         original = _clean(source["current_title"])
-        variants = [x for x in (item.get("title_variants") or []) if isinstance(x, str) and _grounded(x, transcript)]
+        raw_variants = item.get("title_variants") if isinstance(item.get("title_variants"), list) else []
+        variants = [x for x in raw_variants if isinstance(x, str) and _grounded(x, transcript)]
         recommended = _clean(item.get("recommended_title"))
         if recommended and _grounded(recommended, transcript):
             target["original_title"] = original
@@ -261,11 +263,23 @@ def enrich_selected_clips(clips: list[dict[str, Any]], verified_clips: list[Any]
             hook = ""
         if intro and (len(intro.split()) > 18 or not _grounded(intro, transcript)):
             intro = ""
-        entities = _dedupe([x for x in (item.get("entities") or []) if isinstance(x, str) and _grounded(x, transcript)], 10)
-        queries = _dedupe([x for x in (item.get("search_queries") or []) if isinstance(x, str) and _grounded(x, transcript)], 12)
-        hashtags = _dedupe([str(x).lstrip("#") for x in (item.get("hashtags") or []) if isinstance(x, str) and _grounded(str(x).lstrip("#"), transcript)], 8)
+        raw_entities = item.get("entities") if isinstance(item.get("entities"), list) else []
+        raw_queries = item.get("search_queries") if isinstance(item.get("search_queries"), list) else []
+        raw_hashtags = item.get("hashtags") if isinstance(item.get("hashtags"), list) else []
+        raw_tags = item.get("tags") if isinstance(item.get("tags"), list) else []
+        entities = _dedupe([x for x in raw_entities if isinstance(x, str) and _grounded(x, transcript)], 10)
+        queries = _dedupe([x for x in raw_queries if isinstance(x, str) and _grounded(x, transcript)], 12)
+        hashtags = _dedupe([str(x).lstrip("#") for x in raw_hashtags if isinstance(x, str) and _grounded(str(x).lstrip("#"), transcript)], 8)
         hashtags = _dedupe(hashtags + ["YouTubeShorts", "Shorts"], 8)
-        tags = _dedupe([x for x in (item.get("tags") or []) if isinstance(x, str) and _grounded(x, transcript)], 15)
+        tags = _dedupe([x for x in raw_tags if isinstance(x, str) and _grounded(x, transcript)], 15)
+        bounded_tags = []
+        tag_bytes = 0
+        for tag in tags:
+            cost = len(tag.encode("utf-8")) + (1 if bounded_tags else 0)
+            if tag_bytes + cost <= 480:
+                bounded_tags.append(tag)
+                tag_bytes += cost
+        tags = bounded_tags
         target["hook"] = hook
         target["intro_text"] = intro
         target["title_variants"] = _dedupe(variants, 3)
