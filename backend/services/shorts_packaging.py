@@ -1,0 +1,300 @@
+"""Evidence-backed Shorts packaging: Analytics, competitor signals, hooks and SEO.
+
+All research is best-effort. Missing OAuth scopes, disabled comments, API quota and
+network failures are recorded as unavailable and never stop clip generation.
+No search volume or trend claim is fabricated.
+"""
+from __future__ import annotations
+
+import json
+import re
+import time
+from datetime import date, timedelta
+from pathlib import Path
+from typing import Any
+from urllib.parse import urlparse, parse_qs
+
+import requests
+
+YT = "https://www.googleapis.com/youtube/v3/"
+ANALYTICS = "https://youtubeanalytics.googleapis.com/v2/reports"
+_WORDS = re.compile(r"[^\W_]+", re.UNICODE)
+_PROPER = re.compile(r"(?<![\w])(?:[A-ZÇĞİÖŞÜ][a-zçğıöşü]+(?:['’][A-ZÇĞİÖŞÜa-zçğıöşü]+)?(?:\s+[A-ZÇĞİÖŞÜ][a-zçğıöşü]+){1,3})(?![\w])")
+_FILLERS = {"eee", "ee", "yani", "belki", "şey", "hani", "işte", "falan", "filan", "dedi", "diyor"}
+_GENERIC = {"bir", "bu", "şu", "ve", "ile", "ama", "çok", "daha", "için", "neden", "nasıl", "kim", "olay", "program", "bölüm", "video", "bugün", "son"}
+
+
+def _account():
+    from backend.services import replay_channels
+    account = replay_channels.credentials("youtube")
+    if not account:
+        return None
+    if float(account.get("expires") or 0) <= time.time() + 60:
+        replay_channels.refresh("youtube", account)
+    return account
+
+
+def _yt_get(url: str, params: dict[str, Any]) -> dict[str, Any]:
+    account = _account()
+    if not account:
+        raise RuntimeError("youtube_channel_not_connected")
+    headers = {"Authorization": "Bearer " + str(account["access"])}
+    response = requests.get(url, params=params, headers=headers, timeout=15)
+    if response.status_code == 401:
+        from backend.services import replay_channels
+        replay_channels.refresh("youtube", account)
+        headers["Authorization"] = "Bearer " + str(account["access"])
+        response = requests.get(url, params=params, headers=headers, timeout=15)
+    if response.status_code >= 400:
+        raise RuntimeError(f"youtube_api_{response.status_code}")
+    data = response.json()
+    return data if isinstance(data, dict) else {}
+
+
+def _clean(value: Any) -> str:
+    return " ".join(str(value or "").replace("\u200b", "").split()).strip(" ,;|.-")
+
+
+def _grounded(value: str, source: str) -> bool:
+    words = [w.casefold() for w in _WORDS.findall(_clean(value))]
+    words = [w for w in words if len(w) >= 3 and w not in _GENERIC]
+    source_words = {w.casefold() for w in _WORDS.findall(_clean(source))}
+    if not words:
+        return False
+    if any(w in _FILLERS for w in words):
+        return False
+    unique = set(words)
+    return bool(unique & source_words) and len(unique & source_words) / len(unique) >= 0.6
+
+
+def _dedupe(values, limit):
+    out, seen = [], set()
+    for value in values or []:
+        item = _clean(value)
+        key = item.casefold()
+        if item and key not in seen:
+            seen.add(key)
+            out.append(item)
+            if len(out) >= limit:
+                break
+    return out
+
+
+def _clip_transcript(clip, doc) -> str:
+    start = max(0, int(getattr(clip, "start_row", 0)))
+    end = min(len(doc.rows) - 1, int(getattr(clip, "end_row", start)))
+    return " ".join(str(doc.rows[i].text) for i in range(start, end + 1) if doc.rows[i].text)[:9000]
+
+
+def _collect_video_analytics() -> dict[str, Any]:
+    end = date.today() - timedelta(days=1)
+    start = end - timedelta(days=27)
+    payload = _yt_get(ANALYTICS, {
+        "ids": "channel==MINE", "startDate": start.isoformat(), "endDate": end.isoformat(),
+        "metrics": "views,estimatedMinutesWatched,averageViewDuration,averageViewPercentage,likes,comments,shares,subscribersGained,subscribersLost",
+        "dimensions": "video", "sort": "-views", "maxResults": 20,
+    })
+    headers = [item.get("name") for item in payload.get("columnHeaders", [])]
+    rows = [dict(zip(headers, row)) for row in payload.get("rows", [])]
+    ids = [str(row.get("video") or "") for row in rows if row.get("video")]
+    if ids:
+        try:
+            details = _yt_get(YT + "videos", {"part": "snippet", "id": ",".join(ids[:50])}).get("items", [])
+            titles = {item.get("id"): (item.get("snippet") or {}).get("title", "") for item in details}
+            for row in rows:
+                row["video_title"] = titles.get(str(row.get("video") or ""), "")
+        except Exception:
+            pass
+    return {"available": True, "start_date": start.isoformat(), "end_date": end.isoformat(), "videos": rows[:15]}
+
+
+def _competitor_research(clips: list[dict[str, Any]]) -> dict[str, Any]:
+    # One focused query per top candidate; keep the YouTube Data API search cost bounded.
+    rows: list[dict[str, Any]] = []
+    queries: list[str] = []
+    recent_after = (date.today() - timedelta(days=30)).isoformat() + "T00:00:00Z"
+    for clip in clips[:5]:
+        title = _clean(clip.get("generated_title") or clip.get("outline"))
+        if not title:
+            continue
+        queries.append(title[:90])
+        try:
+            found = _yt_get(YT + "search", {
+                "part": "snippet", "type": "video", "q": title[:90], "order": "viewCount",
+                "publishedAfter": recent_after, "regionCode": "TR", "relevanceLanguage": "tr", "maxResults": 5,
+            }).get("items", [])
+            ids = []
+            for item in found:
+                vid = (item.get("id") or {}).get("videoId")
+                snippet = item.get("snippet") or {}
+                if not vid or _clean(snippet.get("title")).casefold() == title.casefold():
+                    continue
+                ids.append(vid)
+                rows.append({
+                    "video_id": vid, "title": snippet.get("title", ""), "channel": snippet.get("channelTitle", ""),
+                    "published_at": snippet.get("publishedAt", ""), "query": title[:90], "views": 0,
+                    "likes": 0, "comments": 0, "top_comments": [],
+                })
+            if ids:
+                stats = _yt_get(YT + "videos", {"part": "statistics", "id": ",".join(ids[:5])}).get("items", [])
+                stats_map = {x.get("id"): x.get("statistics") or {} for x in stats}
+                for row in rows:
+                    if row["video_id"] in stats_map:
+                        st = stats_map[row["video_id"]]
+                        row["views"] = int(st.get("viewCount") or 0)
+                        row["likes"] = int(st.get("likeCount") or 0)
+                        row["comments"] = int(st.get("commentCount") or 0)
+                for vid in ids[:2]:
+                    try:
+                        comments = _yt_get(YT + "commentThreads", {
+                            "part": "snippet", "videoId": vid, "maxResults": 4,
+                            "order": "relevance", "textFormat": "plainText",
+                        }).get("items", [])
+                        target = next((x for x in rows if x["video_id"] == vid), None)
+                        if target is not None:
+                            target["top_comments"] = [
+                                _clean(((x.get("snippet") or {}).get("topLevelComment") or {}).get("snippet", {}).get("textDisplay", ""))[:220]
+                                for x in comments
+                            ]
+                    except Exception:
+                        pass
+        except Exception:
+            continue
+    # Do not imply measured search volume; these are observed public video results only.
+    rows.sort(key=lambda x: x.get("views", 0), reverse=True)
+    return {"available": bool(rows), "queries": queries, "videos": rows[:15], "search_volume": "not_available_not_inferred"}
+
+
+def _parse_response(raw: Any) -> dict[str, Any]:
+    if isinstance(raw, dict):
+        return raw
+    if isinstance(raw, str):
+        from backend.pipeline.json_salvage import salvage_json_payload
+        value = salvage_json_payload(raw)
+        if isinstance(value, dict):
+            return value
+    raise ValueError("packaging_response_invalid")
+
+
+def enrich_selected_clips(clips: list[dict[str, Any]], verified_clips: list[Any], doc: Any,
+                          call, metadata_dir: Path | None = None) -> dict[str, Any]:
+    """Add grounded hook/title/intro/SEO metadata to selected clip dicts in-place."""
+    analytics: dict[str, Any] = {"available": False, "reason": "not_connected"}
+    competitors: dict[str, Any] = {"available": False, "reason": "not_connected", "videos": []}
+    try:
+        analytics = _collect_video_analytics()
+    except Exception as error:
+        analytics = {"available": False, "reason": type(error).__name__}
+    try:
+        competitors = _competitor_research(clips)
+    except Exception as error:
+        competitors = {"available": False, "reason": type(error).__name__, "videos": []}
+
+    by_id = {str(item.get("id")): item for item in clips}
+    inputs = []
+    for clip in verified_clips:
+        cid = str(getattr(clip, "clip_id", ""))
+        target = by_id.get(cid)
+        if target is None:
+            continue
+        inputs.append({
+            "clip_id": cid,
+            "current_title": target.get("generated_title") or target.get("outline") or "",
+            "thesis": getattr(clip, "thesis", ""),
+            "payoff_quote": getattr(clip, "payoff_quote", ""),
+            "transcript": _clip_transcript(clip, doc),
+        })
+    prompt = (
+        "You are a Turkish YouTube Shorts growth editor. Use the supplied transcript as the factual source. "
+        "Use channel Analytics and competitor/recent public-video evidence only when it is present and clearly relevant to THIS clip. "
+        "Never transfer a person, program, team, date or event from another clip. Never invent search volume, trend status, facts or quotes. "
+        "For every clip return: recommended_title (bold but accurate, max 70 chars), title_variants (3 distinct accurate options), "
+        "hook (a punchy opening line, 3-8 Turkish words, factually grounded), intro_text (one short factual context sentence, 8-16 words; metadata only, NEVER a burned-in 'Giriş:' overlay), "
+        "entities (only named people/programs/teams/events explicitly grounded in transcript), search_queries (up to 8 natural Turkish searches including person+program/event combinations when grounded), "
+        "hashtags (up to 8 relevant, no automatic #Keşfet/#Viral), tags (up to 15 YouTube tags), "
+        "scores {title_strength, opening_retention, story_coherence, title_hook_alignment, competitor_pattern_fit} as 0-100 estimates, "
+        "early_retention_risk (low/medium/high), retention_improvement (one concise actionable sentence). "
+        "Do not claim guaranteed virality. Return strict JSON only: {clips:[{clip_id,...}]}."
+    )
+    payload = {
+        "clips": inputs,
+        "channel_analytics": analytics,
+        "competitor_recent_video_research": competitors,
+        "research_policy": "Observed public views/likes/comments and sampled top-level comments; not search-volume data.",
+    }
+    try:
+        response = _parse_response(call(prompt, payload))
+        result_rows = response.get("clips") if isinstance(response.get("clips"), list) else []
+    except Exception as error:
+        report = {
+            "applied": False, "reason": type(error).__name__, "channel_analytics_available": analytics.get("available", False),
+            "competitor_research_available": competitors.get("available", False), "clips_enriched": 0,
+        }
+        if metadata_dir is not None:
+            Path(metadata_dir).mkdir(parents=True, exist_ok=True)
+            (Path(metadata_dir) / "growth_packaging_report.json").write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
+            (Path(metadata_dir) / "competitor_research.json").write_text(json.dumps(competitors, ensure_ascii=False, indent=2), encoding="utf-8")
+            (Path(metadata_dir) / "video_audience_context.json").write_text(json.dumps(analytics, ensure_ascii=False, indent=2), encoding="utf-8")
+        return report
+
+    mapped = {str(row.get("clip_id")): row for row in result_rows if isinstance(row, dict)}
+    enriched = 0
+    for source in inputs:
+        cid = source["clip_id"]
+        target = by_id.get(cid)
+        item = mapped.get(cid)
+        if target is None or item is None:
+            continue
+        transcript = source["transcript"]
+        original = _clean(source["current_title"])
+        variants = [x for x in (item.get("title_variants") or []) if isinstance(x, str) and _grounded(x, transcript)]
+        recommended = _clean(item.get("recommended_title"))
+        if recommended and _grounded(recommended, transcript):
+            target["original_title"] = original
+            target["generated_title"] = recommended[:70]
+            target["outline"] = recommended[:70]
+        elif original:
+            variants = [x for x in variants if x.casefold() != original.casefold()]
+        hook = _clean(item.get("hook"))
+        intro = _clean(item.get("intro_text"))
+        if hook and (len(hook.split()) > 8 or not _grounded(hook, transcript)):
+            hook = ""
+        if intro and (len(intro.split()) > 18 or not _grounded(intro, transcript)):
+            intro = ""
+        entities = _dedupe([x for x in (item.get("entities") or []) if isinstance(x, str) and _grounded(x, transcript)], 10)
+        queries = _dedupe([x for x in (item.get("search_queries") or []) if isinstance(x, str) and _grounded(x, transcript)], 12)
+        hashtags = _dedupe([str(x).lstrip("#") for x in (item.get("hashtags") or []) if isinstance(x, str) and _grounded(str(x).lstrip("#"), transcript)], 8)
+        hashtags = _dedupe(hashtags + ["YouTubeShorts", "Shorts"], 8)
+        tags = _dedupe([x for x in (item.get("tags") or []) if isinstance(x, str) and _grounded(x, transcript)], 15)
+        target["hook"] = hook
+        target["intro_text"] = intro
+        target["title_variants"] = _dedupe(variants, 3)
+        target["seo_package"] = {
+            "entities": entities, "search_queries": queries, "hashtags": hashtags, "tags": tags,
+            "search_volume": "not_available_not_inferred",
+        }
+        scores = item.get("scores") if isinstance(item.get("scores"), dict) else {}
+        target["growth_scores"] = {
+            key: max(0, min(100, int(value))) for key, value in scores.items()
+            if key in {"title_strength", "opening_retention", "story_coherence", "title_hook_alignment", "competitor_pattern_fit"}
+            and isinstance(value, (int, float))
+        }
+        target["early_retention_risk"] = str(item.get("early_retention_risk") or "unknown")
+        target["retention_improvement"] = _clean(item.get("retention_improvement"))[:240]
+        target["seo_warnings"] = []
+        enriched += 1
+
+    report = {
+        "applied": enriched > 0, "clips_enriched": enriched,
+        "channel_analytics_available": analytics.get("available", False),
+        "competitor_research_available": competitors.get("available", False),
+        "competitor_video_count": len(competitors.get("videos") or []),
+        "policy": "Evidence-grounded title/hook/SEO; observed competitor evidence only; no invented search volume or trend guarantees.",
+    }
+    if metadata_dir is not None:
+        Path(metadata_dir).mkdir(parents=True, exist_ok=True)
+        (Path(metadata_dir) / "growth_packaging_report.json").write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
+        (Path(metadata_dir) / "competitor_research.json").write_text(json.dumps(competitors, ensure_ascii=False, indent=2), encoding="utf-8")
+        (Path(metadata_dir) / "video_audience_context.json").write_text(json.dumps(analytics, ensure_ascii=False, indent=2), encoding="utf-8")
+        (Path(metadata_dir) / "step4_titles.json").write_text(json.dumps(clips, ensure_ascii=False, indent=2), encoding="utf-8")
+    return report
