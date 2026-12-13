@@ -81,6 +81,7 @@ export default function OutputVariantCard({ projectId, variant, draft, job, onRe
       <h2 className="ac-card-title">{title}</h2>
       {metaLine && <p className="studio-result-meta">{metaLine}</p>}
       {draft?.hook && <p className="studio-output-hint"><strong>{t('İlk 3 saniye kancası')}:</strong> {draft.hook}</p>}
+      {draft?.intro_text && <p className="studio-output-hint"><strong>{t('SEO giriş bağlamı')}:</strong> {draft.intro_text}</p>}
       {post?.seo_research && <p className="studio-output-hint">
         {t('SEO araştırması')}: {post.seo_research.channel_analytics_available ? t('kanal Analytics kullanıldı') : t('kanal Analytics erişilemedi')}
         {' · '}{post.seo_research.competitor_research_available
