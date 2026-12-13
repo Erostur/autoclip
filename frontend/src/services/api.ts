@@ -238,6 +238,17 @@ export interface LabsSettingsResponse extends LabsSettings {
 export const settingsApi = {
   getCustomOutputBranding: (): Promise<{ available: boolean; name: string; duration_seconds: number; applied_duration_seconds: number }> =>
     api.get('/settings/output-branding/custom'),
+  getCustomOutputBrandingLogo: (): Promise<{ available: boolean; name: string }> =>
+    api.get('/settings/output-branding/logo'),
+  uploadCustomOutputBrandingLogo: (file: File): Promise<{ available: boolean; name: string }> => {
+    const body = new FormData()
+    body.append('file', file)
+    return api.post('/settings/output-branding/logo', body, { headers: { 'Content-Type': 'multipart/form-data' } })
+  },
+  deleteCustomOutputBrandingLogo: (): Promise<{ available: boolean; name: string }> =>
+    api.delete('/settings/output-branding/logo'),
+  updateOutputBranding: (settings: { logo_enabled?: boolean; logo_position?: string; logo_size?: number; logo_opacity?: number; enabled?: boolean }): Promise<any> =>
+    api.put('/settings/output-branding', settings),
   uploadCustomOutputBranding: (file: File): Promise<{ available: boolean; name: string; duration_seconds: number; applied_duration_seconds: number }> => {
     const body = new FormData()
     body.append('file', file)
