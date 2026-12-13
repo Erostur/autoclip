@@ -103,7 +103,7 @@ def ensure_default_branding_assets() -> dict[str, Path]:
             get_ffmpeg_path(), "-v", "error", "-y", "-loop", "1", "-i", str(poster_path),
             "-f", "lavfi", "-i", "sine=frequency=880:sample_rate=48000:duration=0.35",
             "-vf", "scale=1080:1920,zoompan=z='min(zoom+0.00035,1.03)':d=90:s=1080x1920:fps=30,fade=t=out:st=2.65:d=0.35",
-            "-af", "adelay=2200|2200,apad,atrim=0:3,afade=t=out:st=2.65:d=0.35", "-t", "3", "-r", "30",
+            "-af", "aformat=channel_layouts=stereo,adelay=2200|2200,apad,atrim=0:3,afade=t=out:st=2.65:d=0.35", "-t", "3", "-r", "30",
             "-c:v", "libx264", "-preset", "veryfast", "-crf", "24", "-pix_fmt", "yuv420p",
             "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart", str(video_path),
         ]
