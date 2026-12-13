@@ -266,7 +266,7 @@ def _posts_for(project_id, items, cache):
         if cached_research is None and key in research_allowed:
             try:
                 from backend.services.shorts_packaging import collect_competitor_research
-                cached_research = collect_competitor_research(title)
+                cached_research = collect_competitor_research(title, ' '.join(lines))
             except Exception as error:  # noqa: BLE001
                 cached_research = {"available": False, "reason": type(error).__name__, "videos": []}
             with research_lock:
