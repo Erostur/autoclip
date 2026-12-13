@@ -222,7 +222,7 @@ def begin(provider):
             except OSError:
                 raise HTTPException(503, 'channel_callback') from None
             result['url'] = GOOGLE_AUTH + '?' + urlencode(dict(client_id=cid, redirect_uri=flow['redirect'],
-                response_type='code', scope='https://www.googleapis.com/auth/youtube.readonly',
+                response_type='code', scope='https://www.googleapis.com/auth/youtube.readonly https://www.googleapis.com/auth/yt-analytics.readonly',
                 access_type='offline', prompt='select_account consent', state=flow['state'],
                 code_challenge=challenge, code_challenge_method='S256'))
         else:
@@ -246,11 +246,12 @@ def authorized_get(provider, token, path, params):
     return request('GET', (HELIX if provider == 'twitch' else YT) + path, headers=headers, params=params)
 
 
-def tokens(body, previous=None):
+def tokens(body, previous=None, previous_scopes=None):
     if not body.get('access_token'):
         raise HTTPException(502, 'channel_provider')
     return {'access': body['access_token'], 'refresh': body.get('refresh_token') or previous,
-            'expires': time.time() + int(body.get('expires_in', 3600))}
+            'expires': time.time() + int(body.get('expires_in', 3600)),
+            'scopes': body.get('scope') or previous_scopes or ''}
 
 
 def poll(provider, attempt):
@@ -311,7 +312,7 @@ def refresh(provider, account):
     if status in (400, 401):
         raise HTTPException(401, 'channel_reconnect')
     check(status)
-    account.update(tokens(body, account['refresh']))
+    account.update(tokens(body, account['refresh'], account.get('scopes')))
     credentials(provider, account)
 
 
