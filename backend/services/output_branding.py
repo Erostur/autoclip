@@ -167,6 +167,8 @@ def get_custom_outro_info() -> dict:
             'name': 'Özel outro videosu',
             'duration_seconds': round(duration, 2),
             'applied_duration_seconds': round(min(duration, 3.0), 2),
+            'is_default': False,
+            'custom_available': True,
         }
     except (OSError, ValueError, KeyError, subprocess.SubprocessError):
         return {'available': False, 'name': '', 'duration_seconds': 0.0, 'applied_duration_seconds': 0.0}
