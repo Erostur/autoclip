@@ -333,6 +333,7 @@ function Editor({ projectId, draftId }: { projectId: string; draftId: string }) 
 
           <EditorPanelDivider width={inspectorWidth} onResize={setInspectorWidth} />
           <EditorInspector
+            projectId={projectId}
             templateEditable={templatesOn}
             effectiveTemplate={effectiveTemplate}
             activeTab={inspectorTab}
