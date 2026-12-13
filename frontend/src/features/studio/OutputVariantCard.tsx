@@ -80,8 +80,14 @@ export default function OutputVariantCard({ projectId, variant, draft, job, onRe
     <div className="ac-card-body">
       <h2 className="ac-card-title">{title}</h2>
       {metaLine && <p className="studio-result-meta">{metaLine}</p>}
+      {draft?.hook && <p className="studio-output-hint"><strong>{t('İlk 3 saniye kancası')}:</strong> {draft.hook}</p>}
+      {post?.seo_research && <p className="studio-output-hint">
+        {t('SEO araştırması')}: {post.seo_research.channel_analytics_available ? t('kanal Analytics kullanıldı') : t('kanal Analytics erişilemedi')}
+        {' · '}{post.seo_research.competitor_video_count} {t('rakip video')}
+        {' · '}{post.seo_research.sampled_comment_count} {t('örnek yorum')}
+      </p>}
       {hasOutro && <p className="studio-output-hint">
-        {t('包含 Made with AutoClip 片尾')}{' · '}
+        {t('Kanal Outro videosu eklendi')}{' · '}
         <Link className="ac-link" to="/settings?section=outro">{t('设置')}</Link>
       </p>}
       {draft?.fallback_origin === 'local_quick_cut' && <p className="studio-output-hint">{t('快速保底成片 · 可编辑导出')}</p>}
