@@ -16,7 +16,8 @@ import tempfile
 import threading
 import uuid
 from pathlib import Path
-from pydantic import BaseModel, ConfigDict, StrictBool
+from pydantic import BaseModel, ConfigDict, Field, StrictBool
+from typing import Literal
 
 from backend.services.publish_export import resolve_cjk_font
 from backend.utils.ffmpeg_utils import get_ffmpeg_path, get_ffprobe_path
@@ -35,24 +36,12 @@ class BrandingSettings(BaseModel):
     model_config = ConfigDict(extra='forbid')
     enabled: StrictBool = True
     logo_enabled: StrictBool = True
-    logo_position: str = 'bottom-right'
-    logo_size: int = 12
-    logo_opacity: float = 0.85
-
-    @classmethod
-    def model_validate(cls, obj, *args, **kwargs):
-        result = super().model_validate(obj, *args, **kwargs)
-        if result.logo_position not in {
-            'top-left', 'top-center', 'top-right', 'middle-left', 'center',
-            'middle-right', 'bottom-left', 'bottom-center', 'bottom-right',
-        }:
-            raise ValueError('Invalid logo position')
-        if not 4 <= result.logo_size <= 35:
-            raise ValueError('Logo size must be between 4 and 35')
-        if not 0.1 <= result.logo_opacity <= 1.0:
-            raise ValueError('Logo opacity must be between 0.1 and 1.0')
-        return result
-
+    logo_position: Literal[
+        'top-left', 'top-center', 'top-right', 'middle-left', 'center',
+        'middle-right', 'bottom-left', 'bottom-center', 'bottom-right',
+    ] = 'bottom-right'
+    logo_size: int = Field(default=12, ge=4, le=35)
+    logo_opacity: float = Field(default=0.85, ge=0.1, le=1.0)
 
 def settings_path() -> Path:
     from backend.core.path_utils import get_data_directory
