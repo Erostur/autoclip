@@ -87,6 +87,12 @@ export default function OutputVariantCard({ projectId, variant, draft, job, onRe
           ? `${post.seo_research.competitor_video_count} ${t('rakip video')} · ${post.seo_research.sampled_comment_count} ${t('örnek yorum')}`
           : t('rakip araştırması erişilemedi')}
       </p>}
+      {!!(post?.search_queries?.length || post?.hashtags?.length || post?.entities?.length) && <details className="ac-disclosure">
+        <summary>{t('SEO arama sorguları ve etiketler')}</summary>
+        {post.search_queries?.length ? <p className="studio-output-hint">{t('Arama sorguları')}: {post.search_queries.join(' · ')}</p> : null}
+        {post.entities?.length ? <p className="studio-output-hint">{t('Bulunan kişi/program/olaylar')}: {post.entities.join(' · ')}</p> : null}
+        {post.hashtags?.length ? <p className="studio-output-hint">{t('Hashtagler')}: {post.hashtags.map(tag => `#${tag}`).join(' ')}</p> : null}
+      </details>}
       {hasOutro && <p className="studio-output-hint">
         {t('Kanal Outro videosu eklendi')}{' · '}
         <Link className="ac-link" to="/settings?section=outro">{t('设置')}</Link>
