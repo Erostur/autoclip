@@ -66,7 +66,9 @@ PROMPT = (
     '忠于原文，不编造事实、日期、身份或数据，不夸大；tags 是不带 # 的话题词，具体到人物、节目、事件和观点。'
     'source 为空时不写出处、节目名、频道名，不用空括号占位，也不根据人物或话题猜测；人物身份只用 lines 中明确给出的事实。'
     'source 为空时 tags 只使用 lines 中出现的原词，不翻译或猜测人物、公司名称；可以少于建议数量。'
-    '只返回 JSON：{"posts":{"平台id":{"title":"...","description":"...","tags":["..."]}}}'
+    '另外返回 search_queries（最多 8 条由人物/节目/事件构成的自然搜索短语）、entities（仅字幕明确出现的实体）、hashtags（不带 #，最多 8 条）。'
+    'search_queries/entities/hashtags 必须能在 lines 中找到依据；不要声称搜索量或热度。'
+    '只返回 JSON：{"posts":{"平台id":{"title":"...","description":"...","tags":["..."],"search_queries":["..."],"entities":["..."],"hashtags":["..."]}}}'
 )
 
 
@@ -83,6 +85,30 @@ def _fit(text: str, limit: int) -> str:
     stops = [cut.rfind(mark) for mark in '。！？!?.；;，, ']
     best = max(stops)
     return (cut[:best + 1] if best >= limit * 0.6 else cut).rstrip('，,;； ')
+
+
+def _grounded_phrases(raw: Any, evidence: str, limit: int = 8) -> list[str]:
+    """Keep only search phrases/entities whose meaningful terms occur in source subtitles."""
+    source = {w.casefold() for w in re.findall(r'[^\W_]+', unicodedata.normalize('NFKC', evidence or ''))}
+    stop = {'bir', 'bu', 'şu', 've', 'ile', 'ama', 'için', 'gibi', 'daha', 'çok', 'the', 'and', 'for', 'with', 'that', 'this', 'son', 'yeni', 'bugün'}
+    out, seen = [], set()
+    for value in raw if isinstance(raw, list) else []:
+        phrase = _clean(value)
+        normalized = re.sub(r'(?<=[a-zçğıöşü])(?=[A-ZÇĞİÖŞÜ])', ' ', phrase)
+        words = [w.casefold() for w in re.findall(r'[^\W_]+', normalized) if len(w) >= 3 and w.casefold() not in stop]
+        unique = set(words)
+        if not phrase or not unique:
+            continue
+        matched = len(unique & source)
+        if matched < 1 or matched / len(unique) < 0.60:
+            continue
+        key = phrase.casefold()
+        if key not in seen:
+            seen.add(key)
+            out.append(phrase.lstrip('#'))
+            if len(out) >= limit:
+                break
+    return out
 
 
 def _tags(raw: Any, rules: PostRules, *, evidence: str | None = None) -> list[str]:
@@ -298,7 +324,12 @@ def build_posts(title: str, lines: list[str], platforms: list[str], *, source: s
                 if _unsupported_executive_role(description, text):
                     # Keep valid title/tags and do not retry a model just for optional copy.
                     description = ''
-                tags = _tags(item.get('tags'), rules, evidence=text if not source else None)
+                tags = _tags(item.get('tags'), rules, evidence=text)
+                search_queries = _grounded_phrases(item.get('search_queries'), text, 8)
+                entities = _grounded_phrases(item.get('entities'), text, 10)
+                hashtags = _grounded_phrases(item.get('hashtags'), text, 8)
+                if platform == 'youtube_shorts':
+                    hashtags = list(dict.fromkeys([*hashtags, 'Shorts', 'YouTubeShorts']))[:8]
                 # Script-aware leakage guard driven by LanguageSpec.script:
                 # - Latin targets (e.g. 'en') reject non-Latin titles/descriptions/tags.
                 # - Non-Latin targets (ru/uk/zh/ja/ko/ar/fa/hi/th) reject pure-English titles
@@ -329,7 +360,10 @@ def build_posts(title: str, lines: list[str], platforms: list[str], *, source: s
                             continue
                         description = ''
                 if post_title:
-                    posts[platform] = {'title': post_title, 'description': description, 'tags': tags}
+                    posts[platform] = {
+                        'title': post_title, 'description': description, 'tags': tags,
+                        'search_queries': search_queries, 'entities': entities, 'hashtags': hashtags,
+                    }
             if mixed and attempt == 0:
                 reject_reason = 'mixed_language_title'
                 details = '；'.join(f'{p} 必须使用 {prompt_language_label(lang)}' for p, lang in mixed)
