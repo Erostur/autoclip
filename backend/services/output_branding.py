@@ -25,7 +25,7 @@ from backend.utils.ffmpeg_utils import get_ffmpeg_path, get_ffprobe_path
 logger = logging.getLogger(__name__)
 _unreadable_logged = False
 
-OUTRO_SECONDS = 1.8
+OUTRO_SECONDS = 3.0
 OUTRO_VERSION = "v7"
 OUTRO_DIR = Path(__file__).resolve().parents[1] / 'assets' / 'outro'
 OUTRO_BACKGROUND = '0x080809'  # the animation's own background, for padding other aspect ratios
@@ -353,8 +353,9 @@ def _designed_outro(width: int, height: int, params: dict) -> Path | None:
             has_audio = any(item.get('codec_type') == 'audio' for item in json.loads(probe or '{}').get('streams', []))
             if not has_audio:
                 command += ['-f', 'lavfi', '-i', f"anullsrc=channel_layout={layout}:sample_rate={params['sample_rate']}"]
+        pad_tail = ",tpad=stop_mode=clone:stop_duration=3" if is_custom else ""
         command += [
-            '-vf', f"scale={width}:{height}:force_original_aspect_ratio=decrease,pad={width}:{height}:(ow-iw)/2:(oh-ih)/2:color={OUTRO_BACKGROUND},tpad=stop_mode=clone:stop_duration=3,fps={params['fps']},format=yuv420p",
+            '-vf', f"scale={width}:{height}:force_original_aspect_ratio=decrease,pad={width}:{height}:(ow-iw)/2:(oh-ih)/2:color={OUTRO_BACKGROUND}{pad_tail},fps={params['fps']},format=yuv420p",
             '-map', '0:v:0',
         ]
         if is_custom and not has_audio:
@@ -367,8 +368,7 @@ def _designed_outro(width: int, height: int, params: dict) -> Path | None:
             '-video_track_timescale', params['timescale'],
             '-c:a', 'aac', '-b:a', '160k', '-ar', params['sample_rate'], '-ac', str(params['channels']),
         ]
-        if is_custom:
-            command += ['-t', '3']
+        command += ['-t', '3']
         command += ['-movflags', '+faststart', '-y', str(partial)]
         _ffmpeg(command, timeout=120)
         replace_file_with_retry(partial, target)
