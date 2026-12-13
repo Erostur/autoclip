@@ -34,11 +34,104 @@ _cache_lock = threading.Lock()
 class BrandingSettings(BaseModel):
     model_config = ConfigDict(extra='forbid')
     enabled: StrictBool = True
+    logo_enabled: StrictBool = True
+    logo_position: str = 'bottom-right'
+    logo_size: int = 12
+    logo_opacity: float = 0.85
+
+    @classmethod
+    def model_validate(cls, obj, *args, **kwargs):
+        result = super().model_validate(obj, *args, **kwargs)
+        if result.logo_position not in {
+            'top-left', 'top-center', 'top-right', 'middle-left', 'center',
+            'middle-right', 'bottom-left', 'bottom-center', 'bottom-right',
+        }:
+            raise ValueError('Invalid logo position')
+        if not 4 <= result.logo_size <= 35:
+            raise ValueError('Logo size must be between 4 and 35')
+        if not 0.1 <= result.logo_opacity <= 1.0:
+            raise ValueError('Logo opacity must be between 0.1 and 1.0')
+        return result
 
 
 def settings_path() -> Path:
     from backend.core.path_utils import get_data_directory
     return get_data_directory() / 'output-branding.json'
+
+
+def custom_logo_path() -> Path:
+    from backend.core.path_utils import get_data_directory
+    return get_data_directory() / 'channel-logo.png'
+
+
+def get_custom_logo_info() -> dict:
+    path = custom_logo_path()
+    return {'available': path.is_file(), 'name': path.name if path.is_file() else ''}
+
+
+def install_custom_logo(source: Path) -> dict:
+    from PIL import Image
+    try:
+        with Image.open(source) as image:
+            if image.format not in {'PNG', 'JPEG', 'WEBP'}:
+                raise ValueError('Logo PNG, JPG veya WebP biçiminde olmalı.')
+            if image.width < 16 or image.height < 16 or image.width > 6000 or image.height > 6000:
+                raise ValueError('Logo boyutları desteklenmiyor.')
+            image.load()
+            rgba = image.convert('RGBA')
+            target = custom_logo_path()
+            target.parent.mkdir(parents=True, exist_ok=True)
+            temporary = target.with_name(f'{target.name}.{uuid.uuid4().hex}.tmp')
+            try:
+                rgba.save(temporary, format='PNG')
+                replace_file_with_retry(temporary, target)
+            finally:
+                temporary.unlink(missing_ok=True)
+    except (OSError, ValueError) as error:
+        if isinstance(error, ValueError):
+            raise
+        raise ValueError('Logo dosyası okunamadı.') from error
+    return get_custom_logo_info()
+
+
+def remove_custom_logo() -> None:
+    custom_logo_path().unlink(missing_ok=True)
+
+
+def _apply_channel_logo(source: Path, destination: Path, width: int, height: int) -> None:
+    settings = load_settings()
+    logo = custom_logo_path()
+    if not settings.logo_enabled or not logo.is_file():
+        raise FileNotFoundError('channel_logo_disabled_or_missing')
+    size = max(16, round(width * settings.logo_size / 100))
+    margin = max(8, round(width * 0.025))
+    positions = {
+        'top-left': (str(margin), str(margin)),
+        'top-center': ('(W-w)/2', str(margin)),
+        'top-right': (f'W-w-{margin}', str(margin)),
+        'middle-left': (str(margin), '(H-h)/2'),
+        'center': ('(W-w)/2', '(H-h)/2'),
+        'middle-right': (f'W-w-{margin}', '(H-h)/2'),
+        'bottom-left': (str(margin), f'H-h-{margin}'),
+        'bottom-center': ('(W-w)/2', f'H-h-{margin}'),
+        'bottom-right': (f'W-w-{margin}', f'H-h-{margin}'),
+    }
+    x, y = positions[settings.logo_position]
+    partial = destination.with_suffix('.logo-part.mp4')
+    try:
+        _ffmpeg([
+            get_ffmpeg_path(), '-v', 'error', '-i', str(source), '-i', str(logo),
+            '-filter_complex',
+            f'[1:v]scale={size}:-1,format=rgba,colorchannelmixer=aa={settings.logo_opacity}[mark];'
+            f'[0:v][mark]overlay=x={x}:y={y}:format=auto[v]',
+            '-map', '[v]', '-map', '0:a:0?', '-c:v', 'libx264', '-preset', 'veryfast',
+            '-crf', '18', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '160k',
+            '-movflags', '+faststart', '-y', str(partial),
+        ], timeout=180)
+        _validate_rendered_output(partial, _media_seconds(source) or 0.1)
+        replace_file_with_retry(partial, destination)
+    finally:
+        partial.unlink(missing_ok=True)
 
 
 def custom_outro_path() -> Path:
@@ -276,7 +369,17 @@ def append_outro(source: Path, destination: Path, *, width: int, height: int, en
         source_seconds = _media_seconds(source)
         if source_seconds is None or not math.isfinite(source_seconds) or source_seconds <= 0:
             raise ValueError('source_duration_invalid')
-        seconds = _append(source, partial, width, height)
+        # Burn the channel logo before appending the end card; preserve the source file.
+        with tempfile.TemporaryDirectory(prefix='ac-logo-') as logo_tmp:
+            logo_source = Path(logo_tmp) / 'logo-content.mp4'
+            content_source = source
+            if load_settings().logo_enabled and custom_logo_path().is_file():
+                try:
+                    _apply_channel_logo(source, logo_source, width, height)
+                    content_source = logo_source
+                except (OSError, subprocess.SubprocessError, ValueError, KeyError) as logo_error:
+                    logger.warning('Channel logo skipped: %s', type(logo_error).__name__)
+            seconds = _append(content_source, partial, width, height)
         if not (isinstance(seconds, float) and math.isfinite(seconds) and seconds > 0):
             raise OutroDurationUnavailable('invalid_duration')
         _validate_rendered_output(partial, source_seconds + seconds)
