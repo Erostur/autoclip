@@ -166,7 +166,7 @@ export default function OutputBrandingSetting() {
     <Row label={t('Logo konumu')} hint={t('Videoda logonun yerleşeceği alanı seçin.')}>
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(76px, 1fr))', gap: 6, maxWidth: 340 }}>
         {POSITIONS.map(([value, label]) => (
-          <Btn key={value} size="sm" variant={branding.logo_position === value ? 'primary' : 'secondary'} disabled={!logo?.available || busy} onClick={() => void saveBranding({ logo_position: value })}>{t(label)}</Btn>
+          <Btn key={value} size="sm" variant={branding.logo_position === value ? 'cta' : 'default'} disabled={!logo?.available || busy} onClick={() => void saveBranding({ logo_position: value })}>{t(label)}</Btn>
         ))}
       </div>
     </Row>
