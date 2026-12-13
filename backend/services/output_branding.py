@@ -336,7 +336,7 @@ def _designed_outro(width: int, height: int, params: dict) -> Path | None:
             if not has_audio:
                 command += ['-f', 'lavfi', '-i', f"anullsrc=channel_layout={layout}:sample_rate={params['sample_rate']}"]
         command += [
-            '-vf', f"scale={width}:{height}:force_original_aspect_ratio=decrease,pad={width}:{height}:(ow-iw)/2:(oh-ih)/2:color={OUTRO_BACKGROUND},fps={params['fps']},format=yuv420p",
+            '-vf', f"scale={width}:{height}:force_original_aspect_ratio=decrease,pad={width}:{height}:(ow-iw)/2:(oh-ih)/2:color={OUTRO_BACKGROUND},tpad=stop_mode=clone:stop_duration=3,fps={params['fps']},format=yuv420p",
             '-map', '0:v:0',
         ]
         if is_custom and not has_audio:
@@ -344,13 +344,13 @@ def _designed_outro(width: int, height: int, params: dict) -> Path | None:
         else:
             command += ['-map', '0:a:0?']
         command += [
-            '-af', f"aresample={params['sample_rate']},aformat=channel_layouts={layout}",
+            '-af', f"aresample={params['sample_rate']},aformat=channel_layouts={layout},apad",
             '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '18', '-r', params['fps'],
             '-video_track_timescale', params['timescale'],
             '-c:a', 'aac', '-b:a', '160k', '-ar', params['sample_rate'], '-ac', str(params['channels']),
         ]
         if is_custom:
-            command += ['-t', '3', '-shortest']
+            command += ['-t', '3']
         command += ['-movflags', '+faststart', '-y', str(partial)]
         _ffmpeg(command, timeout=120)
         replace_file_with_retry(partial, target)
