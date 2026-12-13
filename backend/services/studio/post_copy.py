@@ -57,7 +57,7 @@ TAG_CHARS = 20
 POST_COPY_BUDGET_SEC = 120
 
 PROMPT = (
-    '你是短视频运营与 YouTube SEO 编辑。根据 lines（真实字幕）、title_hint、opening_hook 和 research_context，为 platforms 写发布文案。'
+    '你是短视频运营与 YouTube SEO 编辑。根据 lines（真实字幕）、title_hint、opening_hook、factual_intro_context 和 research_context，为 platforms 写发布文案。'
     'rules 给出每个平台的语言、标题字数上限、描述字数上限、话题数量与风格。'
     '标题要优先使用开场 hook 的悬念/反差/结果角度，但必须忠于原文；描述首句应直接交代看点，不能写空泛引流语。'
     'research_context 可能包含频道自身近期 Analytics、近 30 天 YouTube 搜索结果中的高观看视频及其公开评论。'
