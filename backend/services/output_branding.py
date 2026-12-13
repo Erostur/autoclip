@@ -346,44 +346,49 @@ def _designed_outro(width: int, height: int, params: dict) -> Path | None:
         return target
 
 def append_outro(source: Path, destination: Path, *, width: int, height: int, enabled: bool = True, report: dict | None = None) -> bool:
-    """Append the branded outro atomically. If branding fails, the video is delivered without it:
-    a finished render must never be lost to the end card. ``report['outro_seconds']`` receives the
-    duration of the outro actually used, so the caller can verify body + outro."""
+    """Apply the channel logo to every rendered clip and optionally append its outro."""
     partial = destination.with_name(f'{destination.stem}.branding.part.mp4')
     partial.unlink(missing_ok=True)
-    if not enabled:
+    settings = load_settings()
+    logo_active = bool(settings.logo_enabled and custom_logo_path().is_file())
+    if not enabled and not logo_active:
         replace_file_with_retry(source, destination)
         return False
     try:
         source_seconds = _media_seconds(source)
         if source_seconds is None or not math.isfinite(source_seconds) or source_seconds <= 0:
             raise ValueError('source_duration_invalid')
-        # Burn the channel logo before appending the end card; preserve the source file.
         with tempfile.TemporaryDirectory(prefix='ac-logo-') as logo_tmp:
-            logo_source = Path(logo_tmp) / 'logo-content.mp4'
             content_source = source
-            if load_settings().logo_enabled and custom_logo_path().is_file():
+            if logo_active:
+                logo_source = Path(logo_tmp) / 'logo-content.mp4'
                 try:
                     _apply_channel_logo(source, logo_source, width, height)
                     content_source = logo_source
                 except (OSError, subprocess.SubprocessError, ValueError, KeyError) as logo_error:
                     logger.warning('Channel logo skipped: %s', type(logo_error).__name__)
-            seconds = _append(content_source, partial, width, height)
-        if not (isinstance(seconds, float) and math.isfinite(seconds) and seconds > 0):
-            raise OutroDurationUnavailable('invalid_duration')
-        _validate_rendered_output(partial, source_seconds + seconds)
-        replace_file_with_retry(partial, destination)
-        if report is not None:
-            report['outro_seconds'] = seconds
-        return True
+            if enabled:
+                seconds = _append(content_source, partial, width, height)
+                if not (isinstance(seconds, float) and math.isfinite(seconds) and seconds > 0):
+                    raise OutroDurationUnavailable('invalid_duration')
+                _validate_rendered_output(partial, source_seconds + seconds)
+                replace_file_with_retry(partial, destination)
+                if report is not None:
+                    report['outro_seconds'] = seconds
+                return True
+            # Logo-only mode: move the temporary branded video into the destination.
+            if content_source == source:
+                replace_file_with_retry(source, destination)
+            else:
+                _validate_rendered_output(content_source, source_seconds)
+                replace_file_with_retry(content_source, destination)
+            return False
     except (OSError, subprocess.SubprocessError, ValueError, KeyError) as error:
-        # no paths or command lines in the log, only the error class and a fixed reason.
         reason = error.reason if isinstance(error, OutroDurationUnavailable) else type(error).__name__
-        logging.getLogger(__name__).warning('Outro skipped: %s', reason)
+        logger.warning('Output branding skipped: %s', reason)
         partial.unlink(missing_ok=True)
         replace_file_with_retry(source, destination)
         return False
-
 
 class OutroDurationUnavailable(ValueError):
     """the outro's own duration could not be proven, so it is treated as not added."""
