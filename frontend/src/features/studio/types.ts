@@ -172,7 +172,7 @@ export interface OutputVariant {
   cover_job?: { job_id: string; status: 'queued' | 'running' | 'completed' | 'failed'; error?: string } | null
   qa?: QaReport | null
 }
-export interface PostCopy { title: string; description: string; tags: string[]; language?: AudienceLanguage | null; seo_research?: { channel_analytics_available: boolean; competitor_research_available: boolean; competitor_video_count: number; sampled_comment_count: number; search_volume: 'not_measured' } }
+export interface PostCopy { title: string; description: string; tags: string[]; search_queries?: string[]; entities?: string[]; hashtags?: string[]; language?: AudienceLanguage | null; seo_research?: { channel_analytics_available: boolean; competitor_research_available: boolean; competitor_video_count: number; sampled_comment_count: number; search_volume: 'not_measured' } }
 export interface GenerationState {
   requested_platforms: string[]; branding: { outro_enabled: boolean; outro_version: string }
   auto_start: boolean; status: 'screening' | 'awaiting_confirmation' | 'production' | 'rendering' | 'completed' | 'partial' | 'failed'; not_redone_failed_count?: number; attempt_id?: string
