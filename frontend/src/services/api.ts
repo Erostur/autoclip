@@ -236,25 +236,25 @@ export interface LabsSettingsResponse extends LabsSettings {
 }
 
 export const settingsApi = {
-  getCustomOutputBranding: (): Promise<{ available: boolean; name: string; duration_seconds: number; applied_duration_seconds: number }> =>
+  getCustomOutputBranding: (): Promise<{ available: boolean; name: string; duration_seconds: number; applied_duration_seconds: number; is_default?: boolean; custom_available?: boolean }> =>
     api.get('/settings/output-branding/custom'),
-  getCustomOutputBrandingLogo: (): Promise<{ available: boolean; name: string }> =>
+  getCustomOutputBrandingLogo: (): Promise<{ available: boolean; name: string; is_default?: boolean; custom_available?: boolean }> =>
     api.get('/settings/output-branding/logo'),
-  uploadCustomOutputBrandingLogo: (file: File): Promise<{ available: boolean; name: string }> => {
+  uploadCustomOutputBrandingLogo: (file: File): Promise<{ available: boolean; name: string; is_default?: boolean; custom_available?: boolean }> => {
     const body = new FormData()
     body.append('file', file)
     return api.post('/settings/output-branding/logo', body, { headers: { 'Content-Type': 'multipart/form-data' } })
   },
-  deleteCustomOutputBrandingLogo: (): Promise<{ available: boolean; name: string }> =>
+  deleteCustomOutputBrandingLogo: (): Promise<{ available: boolean; name: string; is_default?: boolean; custom_available?: boolean }> =>
     api.delete('/settings/output-branding/logo'),
   updateOutputBranding: (settings: { logo_enabled?: boolean; logo_position?: string; logo_size?: number; logo_opacity?: number; enabled?: boolean }): Promise<any> =>
     api.put('/settings/output-branding', settings),
-  uploadCustomOutputBranding: (file: File): Promise<{ available: boolean; name: string; duration_seconds: number; applied_duration_seconds: number }> => {
+  uploadCustomOutputBranding: (file: File): Promise<{ available: boolean; name: string; duration_seconds: number; applied_duration_seconds: number; is_default?: boolean; custom_available?: boolean }> => {
     const body = new FormData()
     body.append('file', file)
     return api.post('/settings/output-branding/custom', body, { headers: { 'Content-Type': 'multipart/form-data' } })
   },
-  deleteCustomOutputBranding: (): Promise<{ available: boolean; name: string; duration_seconds: number; applied_duration_seconds: number }> =>
+  deleteCustomOutputBranding: (): Promise<{ available: boolean; name: string; duration_seconds: number; applied_duration_seconds: number; is_default?: boolean; custom_available?: boolean }> =>
     api.delete('/settings/output-branding/custom'),
   getOutputBranding: (): Promise<{ enabled: boolean; logo_enabled: boolean; logo_position: string; logo_size: number; logo_opacity: number }> => api.get('/settings/output-branding'),
   setOutputBranding: (enabled: boolean): Promise<{ enabled: boolean }> => api.put('/settings/output-branding', { enabled }),
