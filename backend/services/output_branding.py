@@ -25,7 +25,7 @@ logger = logging.getLogger(__name__)
 _unreadable_logged = False
 
 OUTRO_SECONDS = 1.8
-OUTRO_VERSION = "v5"
+OUTRO_VERSION = "v6"
 OUTRO_DIR = Path(__file__).resolve().parents[1] / 'assets' / 'outro'
 OUTRO_BACKGROUND = '0x080809'  # the animation's own background, for padding other aspect ratios
 _cache_lock = threading.Lock()
@@ -39,6 +39,70 @@ class BrandingSettings(BaseModel):
 def settings_path() -> Path:
     from backend.core.path_utils import get_data_directory
     return get_data_directory() / 'output-branding.json'
+
+
+def custom_outro_path() -> Path:
+    from backend.core.path_utils import get_data_directory
+    return get_data_directory() / 'custom-outro-source'
+
+
+def get_custom_outro_info() -> dict:
+    path = custom_outro_path()
+    if not path.is_file():
+        return {'available': False, 'name': '', 'duration_seconds': 0.0, 'applied_duration_seconds': 0.0}
+    try:
+        raw = _ffmpeg([
+            get_ffprobe_path(), '-v', 'error', '-show_entries', 'stream=codec_type:format=duration',
+            '-of', 'json', str(path),
+        ], timeout=30, text=True).stdout
+        data = json.loads(raw or '{}')
+        streams = data.get('streams', [])
+        if not any(item.get('codec_type') == 'video' for item in streams):
+            return {'available': False, 'name': '', 'duration_seconds': 0.0, 'applied_duration_seconds': 0.0}
+        duration = float((data.get('format') or {}).get('duration') or 0)
+        return {
+            'available': duration > 0,
+            'name': 'Özel outro videosu',
+            'duration_seconds': round(duration, 2),
+            'applied_duration_seconds': round(min(duration, 3.0), 2),
+        }
+    except (OSError, ValueError, KeyError, subprocess.SubprocessError):
+        return {'available': False, 'name': '', 'duration_seconds': 0.0, 'applied_duration_seconds': 0.0}
+
+
+def install_custom_outro(source: Path) -> dict:
+    """Validate the uploaded media before atomically replacing the user's outro."""
+    try:
+        raw = _ffmpeg([
+            get_ffprobe_path(), '-v', 'error', '-show_entries', 'stream=codec_type:format=duration',
+            '-of', 'json', str(source),
+        ], timeout=30, text=True).stdout
+        data = json.loads(raw or '{}')
+        streams = data.get('streams', [])
+        duration = float((data.get('format') or {}).get('duration') or 0)
+        if not any(item.get('codec_type') == 'video' for item in streams):
+            raise ValueError('Yüklenen dosyada video akışı bulunamadı.')
+        if not math.isfinite(duration) or duration < 0.5:
+            raise ValueError('Outro videosu en az 0,5 saniye olmalı.')
+    except (OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
+        if isinstance(error, ValueError) and str(error).startswith('Yüklenen'):
+            raise
+        raise ValueError('Video dosyası okunamadı veya desteklenmiyor.') from error
+    target = custom_outro_path()
+    target.parent.mkdir(parents=True, exist_ok=True)
+    temporary = target.with_name(f'{target.name}.{uuid.uuid4().hex}.tmp')
+    try:
+        import shutil
+        shutil.copyfile(source, temporary)
+        replace_file_with_retry(temporary, target)
+    finally:
+        temporary.unlink(missing_ok=True)
+    return get_custom_outro_info()
+
+
+def remove_custom_outro() -> None:
+    custom_outro_path().unlink(missing_ok=True)
+
 
 
 def load_settings() -> BrandingSettings:
@@ -149,28 +213,55 @@ def replace_file_with_retry(src: Path, dst: Path) -> None:
 
 
 def _designed_outro(width: int, height: int, params: dict) -> Path | None:
-    """The animation conformed to this output, from the cache when it was made before."""
-    asset = OUTRO_DIR / ('outro-vertical.mp4' if height > width else 'outro-horizontal.mp4')
+    """Conform the user's uploaded outro when present; otherwise use the bundled animation."""
+    custom = custom_outro_path()
+    is_custom = custom.is_file()
+    asset = custom if is_custom else OUTRO_DIR / ('outro-vertical.mp4' if height > width else 'outro-horizontal.mp4')
     if not asset.is_file():
         return None
-    key = hashlib.sha1(json.dumps([OUTRO_VERSION, asset.stat().st_size, width, height, params], sort_keys=True).encode()).hexdigest()[:16]
+    stat = asset.stat()
+    key = hashlib.sha1(json.dumps([
+        OUTRO_VERSION, str(asset), stat.st_size, stat.st_mtime_ns, width, height, params, is_custom,
+    ], sort_keys=True).encode()).hexdigest()[:16]
     target = _cache_dir() / f'{key}.mp4'
     with _cache_lock:
         if target.is_file() and target.stat().st_size:
             return target
         layout = 'mono' if params['channels'] == 1 else 'stereo'
         partial = target.with_suffix('.part.mp4')
-        _ffmpeg([
+        command = [
             get_ffmpeg_path(), '-v', 'error', '-i', str(asset),
+        ]
+        if is_custom:
+            # User clips are capped at three seconds. If the uploaded video has no audio,
+            # add silence so stream-copy concatenation still sees identical A/V layouts.
+            probe = _ffmpeg([
+                get_ffprobe_path(), '-v', 'error', '-show_entries', 'stream=codec_type',
+                '-of', 'json', str(asset),
+            ], timeout=30, text=True).stdout
+            has_audio = any(item.get('codec_type') == 'audio' for item in json.loads(probe or '{}').get('streams', []))
+            if not has_audio:
+                command += ['-f', 'lavfi', '-i', f"anullsrc=channel_layout={layout}:sample_rate={params['sample_rate']}"]
+        command += [
             '-vf', f"scale={width}:{height}:force_original_aspect_ratio=decrease,pad={width}:{height}:(ow-iw)/2:(oh-ih)/2:color={OUTRO_BACKGROUND},fps={params['fps']},format=yuv420p",
+            '-map', '0:v:0',
+        ]
+        if is_custom and not has_audio:
+            command += ['-map', '1:a:0']
+        else:
+            command += ['-map', '0:a:0?']
+        command += [
             '-af', f"aresample={params['sample_rate']},aformat=channel_layouts={layout}",
-            '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '18', '-r', params['fps'], '-video_track_timescale', params['timescale'],
+            '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '18', '-r', params['fps'],
+            '-video_track_timescale', params['timescale'],
             '-c:a', 'aac', '-b:a', '160k', '-ar', params['sample_rate'], '-ac', str(params['channels']),
-            '-movflags', '+faststart', '-y', str(partial),
-        ], timeout=120)
+        ]
+        if is_custom:
+            command += ['-t', '3', '-shortest']
+        command += ['-movflags', '+faststart', '-y', str(partial)]
+        _ffmpeg(command, timeout=120)
         replace_file_with_retry(partial, target)
         return target
-
 
 def append_outro(source: Path, destination: Path, *, width: int, height: int, enabled: bool = True, report: dict | None = None) -> bool:
     """Append the branded outro atomically. If branding fails, the video is delivered without it:
