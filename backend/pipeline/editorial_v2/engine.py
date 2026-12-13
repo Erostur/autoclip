@@ -101,6 +101,18 @@ def find_editorial_clips(
     step3_dicts = [clip.to_legacy_dict() for clip in all_verified]
     step4_dicts = [clip.to_legacy_dict() for clip in verified_clips]
 
+    # Growth packaging runs after the editorial closure gate. It can improve titles/hooks
+    # and attach SEO metadata, but research/API failures never discard verified clips.
+    growth_packaging_report: dict[str, Any] = {"applied": False, "reason": "not_run"}
+    try:
+        from backend.services.shorts_packaging import enrich_selected_clips
+        growth_packaging_report = enrich_selected_clips(
+            step4_dicts, verified_clips, doc, call, metadata_dir=metadata_dir
+        )
+    except Exception as packaging_error:  # noqa: BLE001 - optional enrichment must not block rendering
+        logger.warning("Shorts growth packaging skipped: %s", type(packaging_error).__name__)
+        growth_packaging_report = {"applied": False, "reason": type(packaging_error).__name__}
+
     # Build JSON-safe verification summary (omit dataclass list)
     verify_summary = {k: v for k, v in verify_report.items() if k != "all_verified_clips"}
 
@@ -142,7 +154,8 @@ def find_editorial_clips(
                     "run_report": run_report.to_dict(),
                     "discovery": disc_report,
                     "verification": verify_summary,
-                }
+                },
+                "growth_packaging": growth_packaging_report
             },
             meta_path,
         )
