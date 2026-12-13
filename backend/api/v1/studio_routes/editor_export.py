@@ -171,7 +171,7 @@ def rewrite(project_id: str, body: RewriteRequest, db: Session = Depends(get_db)
 def hook_variants(project_id: str, body: Draft, db: Session = Depends(get_db)):
     """Generate 3 orthogonal opening hook headlines + grounded highlight lead-in candidates. Pure analysis."""
     s = _studio()
-    s._require_feature("studio_hook_studio_v1", "开场实验室暂未开启")
+    # Hook Studio is a core editing feature; it is no longer hidden behind an experiment flag.
     from backend.pipeline.quality import to_seconds
     from backend.services.publish_export import _load_srt_entries
     from backend.services.studio import hooks
