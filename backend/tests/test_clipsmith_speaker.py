@@ -1,0 +1,73 @@
+from pathlib import Path
+
+from backend.services.clipsmith_speaker import SpeakerSegment, SpeakerTimeline
+from backend.services.studio.jobs_parts import framing_packaging
+
+
+def test_gemini_speaker_timeline_drives_crop_and_uncertain_intervals_fit(monkeypatch):
+    timeline = {
+        "available": True,
+        "verified": True,
+        "model": "gemini-3.0-flash",
+        "trusted_coverage": 0.75,
+        "segments": [
+            {"start_sec": 0, "end_sec": 2, "position": "left", "confidence": 0.93},
+            {"start_sec": 2, "end_sec": 3, "position": "unknown", "confidence": 0.41},
+            {"start_sec": 3, "end_sec": 4, "position": "right", "confidence": 0.90},
+        ],
+    }
+    calls = []
+    monkeypatch.setattr(
+        "backend.services.clipsmith_speaker.analyze",
+        lambda *args: calls.append(args) or timeline,
+    )
+    value = {"scenes": [{"id": "scene-1", "start": 10.0, "end": 14.0}]}
+    scans = {}
+    scenes, state = framing_packaging._gemini_speaker_scenes(
+        value, Path("input.mp4"), window=(1080, 1920),
+        info={"width": 1920, "height": 1080}, scans=scans,
+    )
+    assert state == "speaker"
+    assert len(calls) == 1
+    track = scenes[0]["crop_track"]
+    assert [point["mode"] for point in track] == ["crop", "fit", "crop"]
+    assert track[0]["crop_x"] < 0.5
+    assert track[2]["crop_x"] > 0.5
+
+
+def test_gemini_speaker_low_confidence_uses_full_frame_fallback(monkeypatch):
+    monkeypatch.setattr(
+        "backend.services.clipsmith_speaker.analyze",
+        lambda *_args: {
+            "available": True, "verified": False, "trusted_coverage": 0.22,
+            "segments": [{"start_sec": 0, "end_sec": 4, "position": "left", "confidence": 0.5}],
+        },
+    )
+    scenes, state = framing_packaging._gemini_speaker_scenes(
+        {"scenes": [{"id": "scene-1", "start": 0.0, "end": 4.0}]},
+        Path("input.mp4"), window=None, info={"width": 1920, "height": 1080}, scans={},
+    )
+    assert scenes is None
+    assert state == "uncertain"
+
+
+def test_gemini_speaker_timeline_is_cached_across_output_windows(monkeypatch):
+    calls = []
+    timeline = {
+        "available": True, "verified": True, "trusted_coverage": 0.8,
+        "segments": [{"start_sec": 0, "end_sec": 4, "position": "center", "confidence": 0.9}],
+    }
+    monkeypatch.setattr(
+        "backend.services.clipsmith_speaker.analyze",
+        lambda *args: calls.append(args) or timeline,
+    )
+    value = {"scenes": [{"id": "scene-1", "start": 5.0, "end": 9.0}]}
+    scans = {}
+    first = framing_packaging._gemini_speaker_scenes(
+        value, Path("input.mp4"), window=None, info={"width": 1920, "height": 1080}, scans=scans,
+    )
+    second = framing_packaging._gemini_speaker_scenes(
+        value, Path("input.mp4"), window=(1080, 810), info={"width": 1920, "height": 1080}, scans=scans,
+    )
+    assert first[1] == second[1] == "speaker"
+    assert len(calls) == 1
