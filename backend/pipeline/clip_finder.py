@@ -56,6 +56,7 @@ def short_video_profile(profile: DurationProfile) -> DurationProfile:
         min_clip_sec=57.2,
         target_clip_sec=(65.0, 82.0),
         max_clip_sec=85.3,
+        topics_hint=(15, 15),
         min_keep=0,
         max_clips=None,
     )
