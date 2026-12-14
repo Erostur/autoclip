@@ -3198,5 +3198,10 @@
   "Bu kısa olgusal metin yayın açıklamasına bağlam sağlar; videoya büyük yazı olarak basılmaz.": "这段简短事实文字用于发布说明，不会以大字烧录到视频中。",
   "Outro ayarları": "片尾设置",
   "Marka ayarları alınamadı.": "无法读取品牌设置。",
-  "Videoda logonun yerleşeceği alanı seçin.": "选择标志在视频中的位置。"
+  "Videoda logonun yerleşeceği alanı seçin.": "选择标志在视频中的位置。",
+  "kanal arama terimi": "频道搜索词",
+  "kanal arama terimi bulunamadı": "暂无频道搜索词",
+  "günlük rapor arşivlendi": "已归档每日报告",
+  "Reporting API ilk günlük raporu bekliyor": "等待首份每日 Reporting API 报告",
+  "Reporting API erişilemedi": "Reporting API 不可用"
 }
