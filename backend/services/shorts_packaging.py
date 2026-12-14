@@ -390,7 +390,7 @@ def enrich_selected_clips(clips: list[dict[str, Any]], verified_clips: list[Any]
         "For every clip return: recommended_title (bold but accurate, max 70 chars), title_variants (3 distinct accurate options), "
         "hook (a punchy opening line, 3-8 Turkish words, factually grounded), intro_text (one short factual context sentence, 8-16 words; metadata only, NEVER a burned-in 'Giriş:' overlay), "
         "entities (only named people/programs/teams/events explicitly grounded in transcript), search_queries (up to 8 natural Turkish searches including person+program/event combinations when grounded), "
-        "hashtags (up to 8 relevant, no automatic #Keşfet/#Viral), tags (up to 15 YouTube tags), "
+        "hashtags (up to 8: keep up to 3 transcript-grounded topical tags, then add the broad discovery tags youtube/keşfet/short/viral), tags (up to 15 YouTube tags), "
         "scores {title_strength, opening_retention, story_coherence, title_hook_alignment, competitor_pattern_fit} as 0-100 estimates, "
         "early_retention_risk (low/medium/high), retention_improvement (one concise actionable sentence). "
         "Do not claim guaranteed virality. Return strict JSON only: {clips:[{clip_id,...}]}."
