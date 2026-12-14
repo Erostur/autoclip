@@ -74,6 +74,7 @@ def test_studio_post_copy_receives_hook_intro_and_real_research_context():
     assert posts["youtube_shorts"]["seo_research"]["owned_search_term_count"] == 1
     assert posts["youtube_shorts"]["seo_research"]["reporting_archive_available"] is True
     assert posts["youtube_shorts"]["seo_research"]["daily_reports_archived"] == 8
+    assert {"youtube", "keşfet", "short", "viral"}.issubset(set(posts["youtube_shorts"]["hashtags"]))
 
 
 def test_collect_search_terms_uses_real_owned_channel_youtube_search_data(monkeypatch):
@@ -157,3 +158,4 @@ def test_selected_clip_seo_prompt_receives_search_terms_and_reporting_archive(tm
     packaging.enrich_selected_clips(clips, [clip], doc, fake_call, metadata_dir=tmp_path)
     assert payloads[0]["channel_youtube_search_terms"]["terms"][0]["term"] == "Müge Anlı son bölüm"
     assert payloads[0]["daily_reporting_archive"]["archived_reports"] == 8
+    assert {"youtube", "keşfet", "short", "viral"}.issubset(set(clips[0]["seo_package"]["hashtags"]))
