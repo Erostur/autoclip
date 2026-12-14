@@ -28,6 +28,7 @@ jobs:
         run: >
           pytest -q
           backend/tests/test_output_branding.py
+          backend/tests/test_required_outro_delivery.py
           backend/tests/test_youtube_subtitle_fallback.py
           backend/tests/test_youtube_direct_publisher.py
           backend/tests/test_youtube_direct_records.py
