@@ -260,8 +260,8 @@ signal); every HTTP answer (even a 500) is seen. */
     available: boolean; category_id?: string; category_name?: string; reason?: string; confidence?: number; requires_user_approval?: boolean;
   }> => api.post(`/publish/youtube-direct/${encodeURIComponent(pid)}/clips/${encodeURIComponent(clipId)}/category-suggestion`),
   startYouTubeDirectPublish: (pid: string, clipId: string, body: {
-    title: string; description: string; tags: string[]; category_id: string; privacy: 'public' | 'unlisted' | 'private';
-    subtitles?: boolean; title_card?: boolean;
+    title: string; description: string; tags: string[]; category_id: string; category_approved: boolean;
+    privacy: 'public' | 'unlisted' | 'private'; subtitles?: boolean; title_card?: boolean;
   }): Promise<{ job_id: string; status: string; progress: number }> =>
     api.post(`/publish/youtube-direct/${encodeURIComponent(pid)}/clips/${encodeURIComponent(clipId)}`, body, { timeout: 0 }),
   youtubeDirectPublishJob: (jobId: string): Promise<{
