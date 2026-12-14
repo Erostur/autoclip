@@ -3299,5 +3299,7 @@
   "Publish days": "Yayın günleri",
   "Select at least one platform above to schedule.": "Zamanlama için yukarıdan en az bir platform seçin.",
   "Delete record": "Kaydı sil",
-  "Download kit": "Yayın paketini indir"
+  "Download kit": "Yayın paketini indir",
+  "youtube_direct": "YouTube (doğrudan)",
+  "publish.youtube_direct": "YouTube'a doğrudan yükle"
 }
