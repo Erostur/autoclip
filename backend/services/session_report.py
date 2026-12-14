@@ -107,7 +107,11 @@ def build_session_report(project_id: str) -> dict[str, Any]:
     if not safe_variants:
         rendered_count = sum(1 for row in safe_jobs if row["status"] == "completed")
     upload_statuses = [str(row.get("status") or "").lower() for row in records]
-    upload_statuses.extend(str(row.get("status") or "").lower() for row in direct_jobs)
+    recorded_ids = {str(row.get("record_id") or "") for row in records}
+    upload_statuses.extend(
+        str(row.get("status") or "").lower()
+        for row in direct_jobs if str(row.get("job_id") or "") not in recorded_ids
+    )
     upload_success = sum(1 for status in upload_statuses if status in {"completed", "published"})
     upload_failed = sum(1 for status in upload_statuses if status in {"failed", "partial", "interrupted"})
 
