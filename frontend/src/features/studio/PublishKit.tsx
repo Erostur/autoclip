@@ -41,6 +41,10 @@ export default function PublishKit({ projectId, variant, job, post, onPostChange
   const [youtubeProgress, setYoutubeProgress] = useState<number | null>(null)
   const [youtubeUploadError, setYoutubeUploadError] = useState('')
   const [youtubeUploadUrl, setYoutubeUploadUrl] = useState('')
+  const [sessionReport, setSessionReport] = useState<{
+    summary: { candidate_count: number; quality_approved_count: number; rendered_count: number; upload_count: number; upload_success_count: number; upload_failed_count: number };
+    warnings: string[];
+  } | null>(null)
   const uiLocale = i18n?.language
   const outputLanguages = useOutputLanguages(uiLocale)
   const [copyLanguage, setCopyLanguage] = useState<string>(() => variant?.language || post.language || outputLanguages[0]?.code || 'en')
@@ -52,6 +56,17 @@ export default function PublishKit({ projectId, variant, job, post, onPostChange
   useEffect(() => () => {
     if (copiedTimerRef.current !== null) window.clearTimeout(copiedTimerRef.current)
   }, [])
+  useEffect(() => {
+    if (!variant?.render_job_id) return
+    let cancelled = false
+    void studioApi.sessionReport(projectId).then(report => {
+      if (!cancelled) setSessionReport(report)
+    }).catch(() => {
+      if (!cancelled) setSessionReport(null)
+    })
+    return () => { cancelled = true }
+  }, [projectId, variant?.render_job_id])
+
   useEffect(() => {
     if (variant?.status !== 'completed' || !variant.render_job_id) return
     let cancelled = false
@@ -357,6 +372,21 @@ export default function PublishKit({ projectId, variant, job, post, onPostChange
           </Btn>
         </div>
       )}
+    {sessionReport && (
+      <section className="studio-publish-section" style={{ width: '100%' }}>
+        <h2>{t('Birleşik oturum raporu')}</h2>
+        <p className="studio-muted">
+          {t('Aday')}: {sessionReport.summary.candidate_count} ·
+          {t('Kalite onaylı')}: {sessionReport.summary.quality_approved_count} ·
+          {t('Render')}: {sessionReport.summary.rendered_count} ·
+          {t('Yükleme başarılı')}: {sessionReport.summary.upload_success_count} ·
+          {t('Yükleme hatalı')}: {sessionReport.summary.upload_failed_count}
+        </p>
+        {sessionReport.warnings.length > 0 && (
+          <ul>{sessionReport.warnings.map((warning, index) => <li key={index}>{warning}</li>)}</ul>
+        )}
+      </section>
+    )}
     {variant?.status === 'completed' && variant.render_job_id && (
       <section className="studio-publish-section" style={{ width: '100%' }}>
         <h2>{t('YouTube doğrudan yükleme')}</h2>
