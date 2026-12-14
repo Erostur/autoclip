@@ -202,3 +202,18 @@ def test_custom_channel_logo_is_burned_into_clips_even_when_outro_is_disabled(so
     result = probe(final)
     assert 1.8 <= float(result['format']['duration']) <= 2.2
     assert {stream['codec_type'] for stream in result['streams']} == {'video', 'audio'}
+
+
+def test_text_outro_fallback_is_three_seconds(tmp_path, monkeypatch):
+    from backend.services import output_branding
+
+    captured = []
+    monkeypatch.setattr(output_branding, '_ffmpeg', lambda command, timeout, **_kwargs: captured.append(command))
+    monkeypatch.setattr(output_branding, '_font_arg', lambda: 'fontfile=/tmp/font.ttf')
+    output_branding._text_outro(
+        tmp_path / 'fallback.mp4', 1080, 1920,
+        {'fps': '30', 'channels': 2, 'sample_rate': '48000', 'timescale': '48000'},
+    )
+    command = captured[0]
+    assert any('d=3:r=30' in value for value in command)
+    assert command[command.index('-t') + 1] == '3'
