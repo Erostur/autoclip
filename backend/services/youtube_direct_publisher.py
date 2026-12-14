@@ -264,7 +264,7 @@ def start_publish(project_id: str, clip_id: str, *, title: str, description: str
 
     def run():
         try:
-            update(status="rendering", stage="rendering", progress=0)
+            update(status="running", stage="rendering", progress=0)
             from backend.services.publish_export import ExportRequest, export_clip
             exported = export_clip(ExportRequest(
                 project_id=project_id, clip_id=clip_id, preset="shorts",
@@ -273,7 +273,7 @@ def start_publish(project_id: str, clip_id: str, *, title: str, description: str
             video_path = Path(str(exported.get("path") or ""))
             if not video_path.is_file() or video_path.stat().st_size <= 0:
                 raise RuntimeError("youtube_upload_render_missing")
-            update(status="uploading", stage="uploading", progress=0)
+            update(status="running", stage="uploading", progress=0)
             result = _upload_video(
                 video_path,
                 title=title,
