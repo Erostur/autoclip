@@ -69,3 +69,86 @@ def test_studio_post_copy_receives_hook_intro_and_real_research_context():
     assert payloads[0]["research_context"]["competitor_research"]["available"] is True
     assert posts["youtube_shorts"]["search_queries"] == ["Müge Anlı Esra Erol"]
     assert posts["youtube_shorts"]["seo_research"]["competitor_video_count"] == 1
+
+
+def test_collect_search_terms_uses_real_owned_channel_youtube_search_data(monkeypatch):
+    from datetime import date
+    from backend.services import shorts_packaging as packaging
+
+    seen = {}
+    def fake_get(url, params):
+        seen.update(params)
+        return {
+            "columnHeaders": [{"name": "insightTrafficSourceDetail"}, {"name": "views"}],
+            "rows": [["Müge Anlı son bölüm", 17], ["Esra Erol canlı", 4]],
+        }
+    monkeypatch.setattr(packaging, "_yt_get", fake_get)
+    result = packaging._collect_search_terms(["video-1", "video-2"], date(2026, 11, 1), date(2026, 11, 28))
+    assert result["available"] is True
+    assert result["terms"][0] == {"term": "Müge Anlı son bölüm", "views": 17}
+    assert seen["dimensions"] == "insightTrafficSourceDetail"
+    assert seen["filters"] == "video==video-1,video-2;insightTrafficSourceType==YT_SEARCH"
+
+
+def test_reporting_archive_creates_daily_jobs_and_downloads_each_report_once(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from backend.services import shorts_packaging as packaging
+
+    jobs = []
+    reports = {}
+    downloads = []
+    def fake_pages(url, key, params=None):
+        if url.endswith("reportTypes"):
+            return [{"id": "channel_basic_a3"}, {"id": "channel_traffic_source_a3"}]
+        if url.endswith("/jobs"):
+            return jobs
+        job_id = url.split("/jobs/", 1)[1].split("/", 1)[0]
+        return reports.get(job_id, [])
+    def fake_request(method, url, *, params=None, body=None):
+        if method == "POST":
+            job = {"id": f"job-{len(jobs)+1}", "reportTypeId": body["reportTypeId"]}
+            jobs.append(job)
+            reports[job["id"]] = [{
+                "id": f"report-{len(jobs)}", "downloadUrl": f"https://reports.example/{len(jobs)}",
+                "startTime": "2026-12-13T00:00:00Z", "endTime": "2026-12-14T00:00:00Z",
+            }]
+            return SimpleNamespace(json=lambda: job)
+        downloads.append(url)
+        return SimpleNamespace(content=b"date,views\\n2026-12-13,17\\n")
+    monkeypatch.setattr(packaging, "_reporting_pages", fake_pages)
+    monkeypatch.setattr(packaging, "_reporting_request", fake_request)
+
+    first = packaging._sync_reporting_archive(tmp_path)
+    second = packaging._sync_reporting_archive(tmp_path)
+    assert first["available"] is True and first["jobs"] == 2
+    assert first["downloaded"] == 2
+    assert second["downloaded"] == 0
+    assert len(downloads) == 2
+    assert len(list(tmp_path.glob("*.csv"))) == 2
+    assert (tmp_path / "manifest.json").is_file()
+
+
+def test_selected_clip_seo_prompt_receives_search_terms_and_reporting_archive(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from backend.services import shorts_packaging as packaging
+
+    analytics = {
+        "available": True,
+        "youtube_search_terms": {"available": True, "terms": [{"term": "Müge Anlı son bölüm", "views": 17}]},
+        "reporting_archive": {"available": True, "jobs": 2, "archived_reports": 8},
+    }
+    monkeypatch.setattr(packaging, "collect_channel_analytics", lambda metadata_dir=None: analytics)
+    monkeypatch.setattr(packaging, "_competitor_research", lambda clips: {"available": False, "videos": []})
+    clip = SimpleNamespace(clip_id="clip-1", thesis="Olayın ayrıntıları", payoff_quote="ayrıntıları anlattı", start_row=0, end_row=0)
+    doc = SimpleNamespace(rows=[SimpleNamespace(text="Müge Anlı programında olayın ayrıntıları konuşuldu.")])
+    clips = [{"id": "clip-1", "generated_title": "Müge Anlı programındaki konuşma"}]
+    payloads = []
+    def fake_call(prompt, payload):
+        payloads.append(payload)
+        return {"clips": [{"clip_id": "clip-1", "hook": "Müge Anlı ayrıntıyı açıkladı",
+                           "intro_text": "Müge Anlı programında olayın ayrıntıları konuşuldu.",
+                           "entities": ["Müge Anlı"], "search_queries": ["Müge Anlı son bölüm"],
+                           "hashtags": ["MügeAnlı"], "tags": ["Müge Anlı"]}]}
+    packaging.enrich_selected_clips(clips, [clip], doc, fake_call, metadata_dir=tmp_path)
+    assert payloads[0]["channel_youtube_search_terms"]["terms"][0]["term"] == "Müge Anlı son bölüm"
+    assert payloads[0]["daily_reporting_archive"]["archived_reports"] == 8
