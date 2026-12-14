@@ -291,3 +291,110 @@ def start_publish(project_id: str, clip_id: str, *, title: str, description: str
     from backend.services.publish_runner import get_publish_runner
     get_publish_runner().submit(job_id, run)
     return {"job_id": job_id, "status": "queued", "progress": 0}
+
+def _clip_transcript(project_id: str, clip_id: str, clip: dict[str, Any]) -> str:
+    from backend.services.publish_export import _load_srt_entries
+    entries = _load_srt_entries(project_id)
+    if clip_id.startswith("studio-"):
+        try:
+            from backend.services.studio import store, packaging
+            from backend.services.studio.publishing import completed_job
+            job_id = clip_id[len("studio-"):]
+            job = completed_job(store.read(project_id), job_id)
+            scenes = (job.get("snapshot") or {}).get("scenes") or []
+            lines = packaging.draft_lines(entries, scenes)
+            transcript = " ".join(str(row.get("text") or "") for row in lines if row.get("text"))
+            if transcript.strip():
+                return transcript[:14000]
+        except Exception:
+            pass
+    try:
+        from backend.pipeline.quality import to_seconds
+        start = to_seconds(clip.get("start_time")) if clip.get("start_time") else None
+        end = to_seconds(clip.get("end_time")) if clip.get("end_time") else None
+        if start is not None and end is not None and end > start:
+            selected = []
+            for row in entries:
+                row_start = to_seconds(row.get("start_time"))
+                row_end = to_seconds(row.get("end_time"))
+                if row_end > start and row_start < end:
+                    selected.append(str(row.get("text") or ""))
+            if selected:
+                return " ".join(selected)[:14000]
+    except Exception:
+        pass
+    return " ".join(str(row.get("text") or "") for row in entries[:400])[:14000]
+
+
+def suggest_category(project_id: str, clip_id: str) -> dict[str, Any]:
+    """Ask the configured Gemini API for a category; never silently assign its suggestion."""
+    from pydantic import BaseModel, Field
+
+    class CategoryRecommendation(BaseModel):
+        category_id: str
+        reason: str = Field(max_length=320)
+        confidence: float = Field(ge=0, le=1)
+
+    try:
+        from backend.services.publish_export import load_clip_meta
+        clip = load_clip_meta(project_id, clip_id)
+        categories = list_categories("TR")
+        if not categories:
+            return {"available": False, "reason": "youtube_categories_unavailable"}
+        from backend.services import ai_model_settings
+        settings = ai_model_settings.for_editing()
+        binding = None
+        for assignment in (settings.analysis, settings.vision):
+            if not assignment:
+                continue
+            try:
+                connection = ai_model_settings.connection_for(settings, assignment)
+            except Exception:
+                continue
+            if connection.provider == "gemini" and connection.api_key and "2.5-flash" not in str(assignment.model).lower():
+                binding = (connection.api_key, assignment.model)
+                break
+        if not binding:
+            return {"available": False, "reason": "gemini_api_model_not_configured"}
+        from google import genai
+        from google.genai import types
+        transcript = _clip_transcript(project_id, clip_id, clip)
+        title = str(clip.get("title") or clip.get("generated_title") or "")[:300]
+        category_rows = [{"id": item["id"], "title": item["title"]} for item in categories]
+        prompt = (
+            "You are selecting the single most accurate official YouTube video category for a Turkish video. "
+            "Choose ONLY one category ID from the supplied assignable categories. Do not choose by channel niche; "
+            "classify the actual clip content. If a reality-show interview or general entertainment segment fits, "
+            "Entertainment is appropriate; choose News & Politics only for actual news/political reporting, and Sports "
+            "only for actual sports content. Never invent category IDs. Return a concise factual reason in Turkish.\n"
+            + "TITLE:\n" + title + "\nCATEGORIES:\n" + json.dumps(category_rows, ensure_ascii=False)
+            + "\nTRANSCRIPT:\n" + transcript[:14000]
+        )
+        client = genai.Client(api_key=binding[0], http_options=types.HttpOptions(timeout=90000))
+        response = client.models.generate_content(
+            model=binding[1], contents=[prompt],
+            config={
+                "temperature": 0.1,
+                "max_output_tokens": 512,
+                "response_mime_type": "application/json",
+                "response_schema": CategoryRecommendation,
+            },
+        )
+        raw = getattr(response, "text", "") or ""
+        if not raw.strip():
+            return {"available": False, "reason": "gemini_empty_category_response"}
+        result = CategoryRecommendation.model_validate_json(raw.strip().removeprefix("```json").removesuffix("```").strip())
+        matched = next((item for item in categories if item["id"] == result.category_id), None)
+        if not matched:
+            return {"available": False, "reason": "gemini_returned_non_assignable_category"}
+        return {
+            "available": True,
+            "provider": "Gemini API",
+            "category_id": matched["id"],
+            "category_name": matched["title"],
+            "reason": result.reason,
+            "confidence": result.confidence,
+            "requires_user_approval": True,
+        }
+    except Exception as error:
+        return {"available": False, "reason": type(error).__name__}
