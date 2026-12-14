@@ -395,11 +395,33 @@ def suggest_category(project_id: str, clip_id: str) -> dict[str, Any]:
         confidence: float = Field(ge=0, le=1)
 
     try:
+        from backend.core.path_utils import get_project_directory
         from backend.services.publish_export import load_clip_meta
         clip = load_clip_meta(project_id, clip_id)
         categories = list_categories("TR")
         if not categories:
             return {"available": False, "reason": "youtube_categories_unavailable"}
+        category_ids = {item["id"] for item in categories}
+        metadata = get_project_directory(project_id) / "metadata"
+        cache_path = metadata / "youtube_category_suggestions.json"
+        try:
+            cache = json.loads(cache_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError, TypeError):
+            cache = {}
+        cached = cache.get(clip_id) if isinstance(cache, dict) else None
+        if (
+            isinstance(cached, dict)
+            and cached.get("category_id") in category_ids
+            and time.time() - float(cached.get("cached_at") or 0) < 30 * 24 * 60 * 60
+        ):
+            return {
+                "available": True, "provider": "Gemini API",
+                "category_id": cached["category_id"],
+                "category_name": next(item["title"] for item in categories if item["id"] == cached["category_id"]),
+                "reason": cached.get("reason") or "",
+                "confidence": cached.get("confidence", 0.0),
+                "requires_user_approval": True, "cached": True,
+            }
         from backend.services import ai_model_settings
         settings = ai_model_settings.for_editing()
         binding = None
@@ -446,6 +468,18 @@ def suggest_category(project_id: str, clip_id: str) -> dict[str, Any]:
         matched = next((item for item in categories if item["id"] == result.category_id), None)
         if not matched:
             return {"available": False, "reason": "gemini_returned_non_assignable_category"}
+        cache = cache if isinstance(cache, dict) else {}
+        cache[clip_id] = {
+            "category_id": matched["id"], "reason": result.reason,
+            "confidence": result.confidence, "cached_at": time.time(),
+        }
+        try:
+            metadata.mkdir(parents=True, exist_ok=True)
+            temporary = cache_path.with_suffix(".json.part")
+            temporary.write_text(json.dumps(cache, ensure_ascii=False, indent=2), encoding="utf-8")
+            temporary.replace(cache_path)
+        except OSError:
+            pass
         return {
             "available": True,
             "provider": "Gemini API",
@@ -454,6 +488,7 @@ def suggest_category(project_id: str, clip_id: str) -> dict[str, Any]:
             "reason": result.reason,
             "confidence": result.confidence,
             "requires_user_approval": True,
+            "cached": False,
         }
     except Exception as error:
         return {"available": False, "reason": type(error).__name__}
