@@ -59,7 +59,12 @@ def build_session_report(project_id: str) -> dict[str, Any]:
         titles = []
 
     reporting_manifest = _read_json(metadata / "youtube-reporting" / "manifest.json")
-    speaker_timeline = _read_json(metadata / "speaker_timeline.json")
+    speaker_timelines = [
+        _read_json(path) for path in sorted(metadata.glob("speaker_timeline*.json"))
+        if path.is_file()
+    ]
+    speaker_timelines = [row for row in speaker_timelines if row]
+    speaker_timeline = speaker_timelines[-1] if speaker_timelines else {}
     try:
         workspace = store.read(project_id)
     except Exception:
@@ -133,6 +138,8 @@ def build_session_report(project_id: str) -> dict[str, Any]:
         warnings.append("En az bir render işi başarısız.")
     if any(row.get("degraded_plain_render") for row in safe_jobs):
         warnings.append("Bir render işi sade yedek çıktıya düştü; kanal Outrosu ve görsel paketleme ayrıca doğrulanmalı.")
+    if any(not row.get("verified") for row in speaker_timelines):
+        warnings.append("Bazı kliplerde konuşmacı eşleşme güveni düşük; bu aralıklar geniş kadrajla bırakıldı.")
     if any(
         check.get("checker") == "face" and check.get("outcome") == "fail"
         for row in safe_jobs for check in ((row.get("qa") or {}).get("checks") or [])
@@ -168,6 +175,7 @@ def build_session_report(project_id: str) -> dict[str, Any]:
             "jobs": safe_jobs,
             "output_variants": safe_variants,
             "speaker_timeline": speaker_timeline,
+            "speaker_timelines": speaker_timelines,
         },
         "publishing": {
             "records": records,
