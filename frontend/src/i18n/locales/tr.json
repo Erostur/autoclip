@@ -3198,5 +3198,10 @@
   "3 kanca başlık üret": "3 kanca başlık üret",
   "Kısa giriş bağlamı": "Kısa giriş bağlamı",
   "Bu kısa olgusal metin yayın açıklamasına bağlam sağlar; videoya büyük yazı olarak basılmaz.": "Bu kısa olgusal metin yayın açıklamasına bağlam sağlar; videoya büyük yazı olarak basılmaz.",
-  "Outro ayarları": "Outro ayarları"
+  "Outro ayarları": "Outro ayarları",
+  "kanal arama terimi": "kanal arama terimi",
+  "kanal arama terimi bulunamadı": "kanal arama terimi bulunamadı",
+  "günlük rapor arşivlendi": "günlük rapor arşivlendi",
+  "Reporting API ilk günlük raporu bekliyor": "Reporting API ilk günlük raporu bekliyor",
+  "Reporting API erişilemedi": "Reporting API erişilemedi"
 }
