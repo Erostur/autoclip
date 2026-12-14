@@ -155,7 +155,7 @@ def build_session_report(project_id: str) -> dict[str, Any]:
     ):
         warnings.append("Render sonrası konuşmacı merkez doğrulaması tamamlanamadı; klip elle kontrol edilmeli.")
     if any(
-        row.get("speaker_center_verification", {}).get("fallback_applied")
+        (row.get("speaker_center_verification") or {}).get("fallback_applied")
         for row in safe_jobs
     ):
         warnings.append("Konuşmacı merkez doğrulaması başarısız olan kliplerde güvenli tam-kare kadraj kullanıldı.")
