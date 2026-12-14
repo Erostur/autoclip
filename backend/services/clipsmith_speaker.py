@@ -38,7 +38,7 @@ def _gemini_binding():
         except Exception:
             continue
         model = str(assignment.model or "")
-        if connection.provider == "gemini" and connection.api_key and "2.5-flash" not in model.lower():
+        if connection.provider == "gemini" and connection.api_key and "flash" in model.lower() and "2.5-flash" not in model.lower():
             return connection.api_key, model
     return None
 
