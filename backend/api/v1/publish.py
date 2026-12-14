@@ -27,6 +27,7 @@ from backend.services import cover as cover_svc
 from backend.services import publish_gateway as gateway
 from backend.services import upload_post_publisher as up
 from backend.services import zernio_publisher as zernio
+from backend.services import youtube_direct_publisher as youtube_direct
 from backend.services.cover_brief import Options
 
 router = APIRouter(prefix="/publish", tags=["publish"])
@@ -85,6 +86,16 @@ class PublishBody(BasePublishBody):
     visibility: str | None = Field(None, description="private 仅自己 / public 公开")
     privacy: str | None = Field(None, description="visibility 别名（private / public）")
     extra: dict[str, Any] = Field(default_factory=dict, description="平台专属字段透传，如 privacy_level、privacyStatus、facebook_page_id、pinterest_board_id")
+
+
+class YouTubeDirectPublishBody(BaseModel):
+    title: str = Field(..., min_length=1, max_length=100)
+    description: str = Field("", max_length=4900)
+    tags: list[str] = Field(default_factory=list)
+    category_id: str = Field(..., pattern=r"^\\d{1,4}$")
+    privacy: str = Field("private", pattern=r"^(public|unlisted|private)$")
+    subtitles: bool = True
+    title_card: bool = True
 
 
 class CoverConfigBody(BaseModel):
@@ -174,6 +185,38 @@ def _require_job(job: dict[str, Any] | None, detail: str = "没有这个发布�
 @router.get("/connectors")
 async def get_publish_connectors(refresh: bool = True):
     return await asyncio.to_thread(gateway.get_connectors_overview, fetch_remote=refresh)
+
+
+@router.get("/youtube-direct/status")
+async def get_youtube_direct_status():
+    return youtube_direct.status()
+
+
+@router.get("/youtube-direct/categories")
+async def get_youtube_direct_categories(region_code: str = "TR"):
+    try:
+        categories = await asyncio.to_thread(youtube_direct.list_categories, region_code)
+        return {"categories": categories}
+    except Exception as error:  # noqa: BLE001
+        raise _http_error(error)
+
+
+@router.post("/youtube-direct/{project_id}/clips/{clip_id}")
+async def start_youtube_direct_publish(project_id: str, clip_id: str, body: YouTubeDirectPublishBody):
+    _require_clip_meta(project_id, clip_id)
+    try:
+        return youtube_direct.start_publish(
+            project_id, clip_id, title=body.title, description=body.description,
+            tags=body.tags, category_id=body.category_id, privacy=body.privacy,
+            subtitles=body.subtitles, title_card=body.title_card,
+        )
+    except Exception as error:  # noqa: BLE001
+        raise _http_error(error)
+
+
+@router.get("/youtube-direct/jobs/{job_id}")
+async def get_youtube_direct_publish_job(job_id: str):
+    return _require_job(youtube_direct.get_job(job_id), detail="YouTube yükleme görevi bulunamadı")
 
 
 @router.get("/upload-post/config")
