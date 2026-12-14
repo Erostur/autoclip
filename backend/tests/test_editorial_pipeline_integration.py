@@ -232,7 +232,7 @@ def test_simple_pipeline_adapter_routes_to_editorial_v2_and_is_r3_resume_compati
     adapter = adapter_mod.SimplePipelineAdapter(project_id="proj-r3-v2", task_id="task-1")
     first = asyncio.run(adapter.process_project_sync(str(video), str(srt), clips_only=True, resume=True))
     assert first["status"] == "succeeded", first
-    assert llm_calls == 1
+    assert llm_calls == 2  # editorial selection plus the requested SEO/hook packaging pass
     titled = first["result"]["titled_clips"]
     assert len(titled) == 1
     assert titled[0]["editorial_v2"]["verified"] is True
