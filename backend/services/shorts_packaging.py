@@ -450,7 +450,7 @@ def enrich_selected_clips(clips: list[dict[str, Any]], verified_clips: list[Any]
         entities = _dedupe([x for x in raw_entities if isinstance(x, str) and _grounded(x, transcript)], 10)
         queries = _dedupe([x for x in raw_queries if isinstance(x, str) and _grounded(x, transcript)], 12)
         hashtags = _dedupe([str(x).lstrip("#") for x in raw_hashtags if isinstance(x, str) and _grounded(str(x).lstrip("#"), transcript)], 8)
-        hashtags = _dedupe(hashtags[:3] + ["youtube", "keşfet", "short", "viral", "Shorts", "YouTubeShorts"], 8)
+        hashtags = _dedupe(hashtags[:4] + ["youtube", "keşfet", "short", "viral"], 8)
         tags = _dedupe([x for x in raw_tags if isinstance(x, str) and _grounded(x, transcript)], 15)
         bounded_tags = []
         tag_bytes = 0
