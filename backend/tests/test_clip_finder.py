@@ -77,8 +77,11 @@ def test_shorts_keep_the_full_quality_approved_set_and_use_the_60_to_90_second_b
     assert profile.min_clip_sec == pytest.approx(57.2)
     assert profile.target_clip_sec == (65.0, 82.0)
     assert profile.max_clip_sec == pytest.approx(85.3)
+    assert profile.topics_hint == (15, 15)
     assert profile.min_keep == 0
     assert profile.max_clips is None
+    assert "目标提取 15 个片段" in profile.prompt_hint()
+    assert "不要补入低分片段" in profile.prompt_hint()
 
     scored = [
         {"id": str(i), "final_score": 0.9, "start_time": i * 90, "end_time": i * 90 + 70}
