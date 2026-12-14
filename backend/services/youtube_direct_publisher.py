@@ -11,6 +11,7 @@ import re
 import threading
 import time
 import uuid
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
 
@@ -236,6 +237,47 @@ def _upload_video(path: Path, *, title: str, description: str, tags: list[str],
     }
 
 
+
+def _persist_publish_record(state: dict[str, Any], status_value: str, *, result=None, error: str = "") -> None:
+    from backend.core.path_utils import get_project_directory
+
+    project_id = str(state.get("project_id") or "")
+    record_id = str(state.get("record_id") or state.get("job_id") or "")
+    if not project_id or not re.fullmatch(r"yd_[a-f0-9]{16}", record_id):
+        return
+    directory = get_project_directory(project_id) / "output" / "publish"
+    directory.mkdir(parents=True, exist_ok=True)
+    now = datetime.now(timezone.utc).isoformat()
+    payload = {
+        "record_id": record_id,
+        "request_id": record_id,
+        "project_id": project_id,
+        "clip_id": str(state.get("clip_id") or ""),
+        "channel": "youtube_direct",
+        "provider": "youtube_direct",
+        "platforms": ["youtube"],
+        "title": str(state.get("title") or "")[:100],
+        "description": str(state.get("description") or "")[:4900],
+        "tags": list(state.get("tags") or []),
+        "category_id": str(state.get("category_id") or ""),
+        "visibility": str(state.get("privacy") or "private"),
+        "mode": "instant",
+        "status": status_value,
+        "created_at": datetime.fromtimestamp(float(state.get("created_at") or time.time()), timezone.utc).isoformat(),
+        "submitted_at": now,
+        "results": [{
+            "platform": "youtube",
+            "status": status_value,
+            "url": (result or {}).get("url") if isinstance(result, dict) else None,
+            "video_id": (result or {}).get("video_id") if isinstance(result, dict) else None,
+            "error": str(error or "")[:500] or None,
+        }],
+    }
+    path = directory / f"{record_id}.json"
+    temporary = path.with_suffix(".json.part")
+    temporary.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+    temporary.replace(path)
+
 def start_publish(project_id: str, clip_id: str, *, title: str, description: str = "",
                   tags: list[str] | None = None, category_id: str, privacy: str = "private",
                   subtitles: bool = True, title_card: bool = True) -> dict[str, Any]:
@@ -250,12 +292,14 @@ def start_publish(project_id: str, clip_id: str, *, title: str, description: str
         raise ValueError("upload_category_invalid")
     job_id = "yd_" + uuid.uuid4().hex[:16]
     state: dict[str, Any] = {
-        "job_id": job_id, "project_id": project_id, "clip_id": clip_id,
+        "job_id": job_id, "record_id": job_id, "project_id": project_id, "clip_id": clip_id,
         "status": "queued", "stage": "queued", "progress": 0,
-        "title": str(title or "")[:100], "category_id": str(category_id),
+        "title": str(title or "")[:100], "description": str(description or "")[:4900],
+        "tags": list(tags or []), "category_id": str(category_id),
         "privacy": privacy, "created_at": time.time(), "updated_at": time.time(),
     }
     _write_job(state)
+    _persist_publish_record(state, "submitted")
 
     def update(**changes):
         state.update(changes)
@@ -284,9 +328,11 @@ def start_publish(project_id: str, clip_id: str, *, title: str, description: str
                 progress=lambda value: update(progress=value),
             )
             update(status="completed", stage="completed", progress=100, result=result)
+            _persist_publish_record(state, "completed", result=result)
         except Exception as error:  # noqa: BLE001 - persisted job exposes safe error, not credentials
             message = str(getattr(error, "detail", None) or error)
             update(status="failed", stage="failed", error=message[:500])
+            _persist_publish_record(state, "failed", error=message)
 
     from backend.services.publish_runner import get_publish_runner
     get_publish_runner().submit(job_id, run)
