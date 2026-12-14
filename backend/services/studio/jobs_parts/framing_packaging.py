@@ -4,6 +4,7 @@ import hashlib
 import json
 import logging
 import uuid
+import time
 from pathlib import Path
 
 from backend.core import llm_usage, project_cancellation
@@ -42,6 +43,32 @@ def _speaker_framing(value, video, *, window=None, wait_sec=120, scans=None, cue
         return _j._local_speaker_framing(value, video, window=window, wait_sec=wait_sec, scans=scans, cues=cues)
 
 
+def _persist_speaker_timeline(video, timeline):
+    """Keep a project-local, content-only evidence record for the session report."""
+    try:
+        source = Path(video)
+        if source.parent.name != 'raw':
+            return
+        metadata = source.parent.parent / 'metadata'
+        metadata.mkdir(parents=True, exist_ok=True)
+        payload = {
+            'generated_at': time.time(),
+            'provider': 'Gemini API',
+            'model': timeline.get('model'),
+            'verified': bool(timeline.get('verified')),
+            'trusted_coverage': timeline.get('trusted_coverage'),
+            'confidence_threshold': timeline.get('confidence_threshold', 0.82),
+            'analysis_seconds': timeline.get('analysis_seconds'),
+            'segments': timeline.get('segments') or [],
+        }
+        target = metadata / 'speaker_timeline.json'
+        temporary = target.with_suffix('.json.part')
+        temporary.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding='utf-8')
+        temporary.replace(target)
+    except OSError as error:
+        logger.warning('Speaker timeline evidence could not be saved: %s', type(error).__name__)
+
+
 def _gemini_speaker_scenes(value, video, *, window, info, scans):
     """Build crop/fit tracks from Gemini's synchronized audio-video speaker timeline."""
     from backend.services.studio import framing
@@ -61,6 +88,7 @@ def _gemini_speaker_scenes(value, video, *, window, info, scans):
             scans[cache_key] = timeline
     if not timeline.get('available'):
         return None, 'unavailable'
+    _persist_speaker_timeline(video, timeline)
     if not timeline.get('verified'):
         logger.warning(
             'Gemini speaker timeline below confidence coverage threshold: coverage=%s',
