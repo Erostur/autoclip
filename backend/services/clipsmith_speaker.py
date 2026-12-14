@@ -14,7 +14,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-from backend.core.project_cancellation import JobStopped, ProjectDeleted, ServiceRestarted
+from backend.core.project_cancellation import JobStopped, ProjectDeleted, ServiceRestarted, checkpoint
 
 
 class SpeakerSegment(BaseModel):
@@ -84,6 +84,7 @@ def analyze(video: Path, start: float, end: float, workdir: Path | None = None) 
             data = preview.read_bytes()
             if not data or len(data) > 18 * 1024 * 1024:
                 return {"available": False, "configured": True, "segments": [], "reason": "preview_size_invalid"}
+            checkpoint()
             prompt = (
                 "Analyze synchronized video AND audio. Return consecutive intervals relative to the start "
                 "of the supplied preview. For each interval, estimate which visible face is speaking by "
@@ -105,6 +106,7 @@ def analyze(video: Path, start: float, end: float, workdir: Path | None = None) 
                     "response_schema": SpeakerTimeline,
                 },
             )
+            checkpoint()
             raw = getattr(response, "text", "") or ""
             if not raw.strip():
                 raise RuntimeError("gemini_empty_speaker_timeline")
