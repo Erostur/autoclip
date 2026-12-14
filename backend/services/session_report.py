@@ -65,18 +65,20 @@ def build_session_report(project_id: str) -> dict[str, Any]:
         workspace = {}
     jobs = workspace.get("jobs", []) if isinstance(workspace, dict) else []
     variants = workspace.get("output_variants", []) if isinstance(workspace, dict) else []
-    safe_jobs = [
-        {
+    safe_jobs = []
+    for row in jobs:
+        if not isinstance(row, dict):
+            continue
+        result = row.get("result") if isinstance(row.get("result"), dict) else {}
+        safe_jobs.append({
             "job_id": str(row.get("job_id") or ""),
             "status": str(row.get("status") or "unknown"),
             "title": str(row.get("title") or "")[:160],
             "created_at": row.get("created_at"),
             "completed_at": row.get("completed_at"),
             "error": str(row.get("error") or "")[:500] or None,
-            "render_duration_sec": row.get("render_duration_sec") or (row.get("result") or {}).get("duration_sec"),
-        }
-        for row in jobs if isinstance(row, dict)
-    ]
+            "render_duration_sec": row.get("render_duration_sec") or result.get("duration_sec"),
+        })
     safe_variants = [
         {
             "id": str(row.get("id") or ""),
