@@ -142,6 +142,10 @@ def _has_render_complexity(draft: Draft, render_kwargs: dict) -> bool:
 
 def _is_plain_fallback_eligible(error: BaseException, draft: Draft, render_kwargs: dict) -> bool:
     """Allow one degraded plain render retry when a complex clip fails for non-cancellation/non-disk reasons."""
+    if render_kwargs.get('brand_outro') and 'zorunlu kanal outrosu eklenemedi' in str(error).lower():
+        # A required channel outro is a delivery contract, not an optional visual effect.
+        # Never downgrade to a plain render that would silently omit it.
+        return False
     _j = jobs_facade()
     from backend.core.job_budget import JobDurationExceeded, budget_expired
     if isinstance(
