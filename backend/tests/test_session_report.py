@@ -1,6 +1,7 @@
 import json
 
-from backend.services import publish_records, session_report, studio
+from backend.services import publish_records, session_report
+from backend.services.studio import store
 
 
 def test_session_report_aggregates_project_evidence_and_publish_results(tmp_path, monkeypatch):
@@ -28,7 +29,7 @@ def test_session_report_aggregates_project_evidence_and_publish_results(tmp_path
 
     monkeypatch.setattr("backend.core.path_utils.get_project_directory", lambda _pid: project_dir)
     monkeypatch.setattr("backend.core.path_utils.get_data_directory", lambda: tmp_path / "data")
-    monkeypatch.setattr(studio.store, "read", lambda _pid: {
+    monkeypatch.setattr(store, "read", lambda _pid: {
         "jobs": [{"job_id": "job-1", "status": "completed", "title": "Render 1",
                   "result": {"duration_sec": 78.0}}],
         "output_variants": [{"id": "variant-1", "strategy_id": "youtube_shorts",
