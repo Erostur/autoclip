@@ -44,6 +44,7 @@ export default function PublishKit({ projectId, variant, job, post, onPostChange
   const [sessionReport, setSessionReport] = useState<{
     summary: { candidate_count: number; quality_approved_count: number; rendered_count: number; upload_count: number; upload_success_count: number; upload_failed_count: number };
     warnings: string[];
+    rendering?: { jobs?: { job_id: string; title: string; status: string; degraded_plain_render?: boolean; qa?: { checks?: { checker: string; outcome: string; bucket: string }[] } | null }[] };
   } | null>(null)
   const uiLocale = i18n?.language
   const outputLanguages = useOutputLanguages(uiLocale)
@@ -385,6 +386,20 @@ export default function PublishKit({ projectId, variant, job, post, onPostChange
         {sessionReport.warnings.length > 0 && (
           <ul>{sessionReport.warnings.map((warning, index) => <li key={index}>{warning}</li>)}</ul>
         )}
+        {sessionReport.rendering?.jobs?.length ? (
+          <ul>
+            {sessionReport.rendering.jobs.map(job => {
+              const face = job.qa?.checks?.find(check => check.checker === 'face')
+              return (
+                <li key={job.job_id}>
+                  {job.title || job.job_id}: {job.status}
+                  {face ? ` · Yüz/kadraj QA: ${face.outcome} (${face.bucket})` : ` · ${t('Render sonrası yüz kontrolü bekleniyor')}`}
+                  {job.degraded_plain_render ? ` · ${t('Sade yedek çıktı')}` : ''}
+                </li>
+              )
+            })}
+          </ul>
+        ) : null}
       </section>
     )}
     {variant?.status === 'completed' && variant.render_job_id && (
