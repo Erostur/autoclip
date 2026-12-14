@@ -19,6 +19,22 @@ import { creatorUploadUrl } from './platformRegistry'
 import { platformLabel } from './platformLabel'
 import { launchDomesticPublish } from './domesticLauncher'
 
+function youtubeErrorInTurkish(raw: string) {
+  const value = String(raw || '').toLowerCase()
+  if (value.includes('youtube_upload_scope_missing') || value.includes('insufficientpermissions')) return 'YouTube yükleme izni eksik. Hesabınızı yeniden bağlayıp video yükleme iznini onaylayın.'
+  if (value.includes('youtube_channel_not_connected')) return 'YouTube hesabı bağlı değil. Önce hesabınızı bağlayın.'
+  if (value.includes('quotaexceeded') || value.includes('dailylimitexceeded') || value.includes('userratelimitexceeded')) return 'YouTube API günlük kota sınırına ulaşıldı. Kota yenilendiğinde yeniden deneyin.'
+  if (value.includes('uploadlimitexceeded')) return 'YouTube kanalının günlük video yükleme sınırına ulaşıldı.'
+  if (value.includes('upload_category_not_assignable') || value.includes('invalidcategoryid')) return 'Seçilen kategori bu YouTube bölgesinde kullanılamıyor. Başka bir kategori seçin.'
+  if (value.includes('youtube_upload_session_missing')) return 'YouTube güvenli yükleme oturumu oluşturulamadı. Yeniden deneyin.'
+  if (value.includes('youtube_upload_network') || value.includes('timeout') || value.includes('connection')) return 'YouTube bağlantısı kesildi veya zaman aşımına uğradı. Yeniden deneyin.'
+  if (value.includes('youtube_api_403') || value.includes('forbidden')) return 'YouTube bu işlem için izin vermedi. Hesap izinlerini ve kanal durumunu kontrol edin.'
+  if (value.includes('youtube_api_5') || value.includes('serviceunavailable') || value.includes('backenderror')) return 'YouTube geçici bir sunucu hatası verdi. Biraz sonra yeniden deneyin.'
+  if (value.includes('upload_title_required')) return 'YouTube video başlığı boş olamaz.'
+  if (value.includes('upload_file_missing') || value.includes('upload_render_missing')) return 'Yüklenecek MP4 dosyası bulunamadı veya doğrulanamadı.'
+  return 'YouTube yüklemesi tamamlanamadı. Ayrıntı kodu: ' + String(raw || 'bilinmeyen_hata').slice(0, 120)
+}
+
 /** Post copy as it is pasted into a platform: title, description, then the hashtags. */
 export function postCaption(post: PostCopy) {
   return [post.title, post.description, post.tags.map(tag => `#${tag}`).join(' ')].filter(Boolean).join('\n\n')
@@ -223,7 +239,7 @@ export default function PublishKit({ projectId, variant, job, post, onPostChange
       const detail = (error as { response?: { data?: { detail?: string } }; message?: string })?.response?.data?.detail
         || (error as { message?: string })?.message
         || t('YouTube hesabı yeniden bağlanamadı.')
-      setYoutubeUploadError(String(detail))
+      setYoutubeUploadError(youtubeErrorInTurkish(String(detail)))
     } finally {
       setYoutubeUploading(false)
     }
