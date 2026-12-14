@@ -279,7 +279,7 @@ export default function PublishKit({ projectId, variant, job, post, onPostChange
       const detail = (error as { response?: { data?: { detail?: string } }; message?: string })?.response?.data?.detail
         || (error as { message?: string })?.message
         || t('YouTube yüklemesi başarısız oldu.')
-      setYoutubeUploadError(String(detail))
+      setYoutubeUploadError(youtubeErrorInTurkish(String(detail)))
       acToast.error({ key: 'youtube-direct-upload', content: String(detail) })
     } finally {
       setYoutubeUploading(false)
