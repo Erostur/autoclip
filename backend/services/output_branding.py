@@ -423,6 +423,14 @@ def append_outro(source: Path, destination: Path, *, width: int, height: int, en
         else:
             logger.warning('Output branding skipped: %s', reason)
         partial.unlink(missing_ok=True)
+        if enabled:
+            # A clip without its required channel outro must never be reported as a
+            # successful branded export. Keep the original render for diagnosis/retry.
+            if report is not None:
+                report['outro_error'] = reason
+            raise RuntimeError(
+                'Zorunlu kanal outrosu eklenemedi; outro olmadan çıktı teslim edilmeyecek.'
+            ) from error
         replace_file_with_retry(source, destination)
         return False
 
