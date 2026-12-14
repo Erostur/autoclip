@@ -87,17 +87,69 @@ def _clip_transcript(clip, doc) -> str:
     return " ".join(str(doc.rows[i].text) for i in range(start, end + 1) if doc.rows[i].text)[:9000]
 
 
+def _clipsmith_uploaded_shorts_ids() -> list[str]:
+    """Resolve Shorts video IDs from durable AutoClip publish records, not channel-wide guesses."""
+    try:
+        from backend.services import publish_records
+        records = publish_records.list_global_records()
+    except Exception:
+        return []
+    ids: list[str] = []
+    for record in records:
+        if str(record.get("status") or "").lower() not in {"completed", "published"}:
+            continue
+        if "youtube" not in (record.get("platforms") or []):
+            continue
+        content_type = str(record.get("content_type") or "").lower()
+        aspect = str(record.get("aspect") or "")
+        duration = float(record.get("duration_sec") or 0)
+        is_shorts = content_type == "shorts" or (aspect == "9:16" and 0 < duration <= 180)
+        if not is_shorts:
+            continue
+        for result in record.get("results") or []:
+            if str(result.get("platform") or "").lower() != "youtube":
+                continue
+            video_id = str(result.get("video_id") or "").strip()
+            url = str(result.get("url") or "")
+            if not video_id and url:
+                from urllib.parse import parse_qs, urlparse
+                parsed = urlparse(url)
+                if parsed.hostname in {"youtu.be", "www.youtu.be"}:
+                    video_id = parsed.path.strip("/").split("/")[0]
+                elif parsed.hostname and parsed.hostname.endswith("youtube.com"):
+                    query_id = parse_qs(parsed.query).get("v", [""])[0]
+                    path_parts = [part for part in parsed.path.split("/") if part]
+                    video_id = query_id or (path_parts[1] if len(path_parts) > 1 and path_parts[0] in {"shorts", "embed"} else "")
+            if video_id and video_id not in ids:
+                ids.append(video_id)
+    return ids[:50]
+
+
 def _collect_video_analytics() -> dict[str, Any]:
     end = date.today() - timedelta(days=1)
     start = end - timedelta(days=27)
-    payload = _yt_get(ANALYTICS, {
+    uploaded_ids = _clipsmith_uploaded_shorts_ids()
+    query = {
         "ids": "channel==MINE", "startDate": start.isoformat(), "endDate": end.isoformat(),
         "metrics": "views,estimatedMinutesWatched,averageViewDuration,averageViewPercentage,likes,comments,shares,subscribersGained,subscribersLost",
-        "dimensions": "video", "sort": "-views", "maxResults": 20,
-    })
+        "dimensions": "video", "sort": "-views", "maxResults": 50 if uploaded_ids else 20,
+    }
+    if uploaded_ids:
+        query["filters"] = f"video=={','.join(uploaded_ids)}"
+    payload = _yt_get(ANALYTICS, query)
     headers = [item.get("name") for item in payload.get("columnHeaders", [])]
     rows = [dict(zip(headers, row)) for row in payload.get("rows", [])]
     ids = [str(row.get("video") or "") for row in rows if row.get("video")]
+    if ids:
+        try:
+            details = _yt_get(YT + "videos", {"part": "snippet", "id": ",".join(ids[:50])}).get("items", [])
+            titles = {item.get("id"): (item.get("snippet") or {}).get("title", "") for item in details}
+            for row in rows:
+                row["video_title"] = titles.get(str(row.get("video") or ""), "")
+                row["autoclip_uploaded_shorts"] = str(row.get("video") or "") in uploaded_ids
+        except Exception:
+            pass
+    search_terms = _collect_search_terms(ids, start, end) if ids else {"available": False, "reason": "no_video_ids", "terms": []}
     if ids:
         try:
             details = _yt_get(YT + "videos", {"part": "snippet", "id": ",".join(ids[:50])}).get("items", [])
@@ -108,7 +160,10 @@ def _collect_video_analytics() -> dict[str, Any]:
             pass
     search_terms = _collect_search_terms(ids, start, end) if ids else {"available": False, "reason": "no_video_ids", "terms": []}
     return {"available": True, "start_date": start.isoformat(), "end_date": end.isoformat(),
-            "videos": rows[:15], "youtube_search_terms": search_terms}
+            "source": "autoclip_uploaded_shorts" if uploaded_ids else "channel_top_videos_fallback",
+            "requested_uploaded_video_ids": uploaded_ids,
+            "matched_uploaded_video_ids": [video_id for video_id in ids if video_id in uploaded_ids],
+            "videos": rows[:50] if uploaded_ids else rows[:15], "youtube_search_terms": search_terms}
 
 
 def _collect_search_terms(video_ids: list[str], start: date, end: date) -> dict[str, Any]:
