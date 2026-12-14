@@ -326,7 +326,11 @@ def _designed_outro(width: int, height: int, params: dict) -> Path | None:
         try:
             from backend.services.default_channel_branding import ensure_default_branding_assets
             asset = ensure_default_branding_assets()['outro']
-        except Exception:
+        except Exception as error:
+            # Shutdown is a hard fence: do not swallow it and fall through to legacy FFmpeg.
+            from backend.core.project_cancellation import ServiceRestarted
+            if isinstance(error, ServiceRestarted):
+                raise
             asset = OUTRO_DIR / ('outro-vertical.mp4' if height > width else 'outro-horizontal.mp4')
     if not asset.is_file():
         return None
@@ -414,7 +418,10 @@ def append_outro(source: Path, destination: Path, *, width: int, height: int, en
             return False
     except (OSError, subprocess.SubprocessError, ValueError, KeyError) as error:
         reason = error.reason if isinstance(error, OutroDurationUnavailable) else type(error).__name__
-        logger.warning('Output branding skipped: %s', reason)
+        if isinstance(error, OutroDurationUnavailable):
+            logger.warning('Outro skipped: %s', reason)
+        else:
+            logger.warning('Output branding skipped: %s', reason)
         partial.unlink(missing_ok=True)
         replace_file_with_retry(source, destination)
         return False
