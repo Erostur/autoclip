@@ -169,15 +169,6 @@ def _collect_video_analytics() -> dict[str, Any]:
         except Exception:
             pass
     search_terms = _collect_search_terms(ids, start, end) if ids else {"available": False, "reason": "no_video_ids", "terms": []}
-    if ids:
-        try:
-            details = _yt_get(YT + "videos", {"part": "snippet", "id": ",".join(ids[:50])}).get("items", [])
-            titles = {item.get("id"): (item.get("snippet") or {}).get("title", "") for item in details}
-            for row in rows:
-                row["video_title"] = titles.get(str(row.get("video") or ""), "")
-        except Exception:
-            pass
-    search_terms = _collect_search_terms(ids, start, end) if ids else {"available": False, "reason": "no_video_ids", "terms": []}
     return {"available": True, "start_date": start.isoformat(), "end_date": end.isoformat(),
             "source": analytics_source,
             "requested_uploaded_video_ids": uploaded_ids,

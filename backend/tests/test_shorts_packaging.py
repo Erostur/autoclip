@@ -190,3 +190,42 @@ def test_selection_performance_context_is_cached_and_ranked_by_retention(tmp_pat
     assert first["youtube_search_terms"][0]["term"] == "Müge Anlı son bölüm"
     assert second == first
     assert calls == [1]
+
+
+
+def test_video_analytics_fetches_video_titles_and_search_terms_once(monkeypatch):
+    from backend.services import shorts_packaging as packaging
+
+    calls = []
+    monkeypatch.setattr(packaging, "_clipsmith_uploaded_shorts_ids", lambda: ["video-1"])
+    monkeypatch.setattr(
+        packaging,
+        "_collect_search_terms",
+        lambda video_ids, start, end: calls.append(("search_terms", list(video_ids))) or {
+            "available": True, "terms": [{"term": "Müge Anlı", "views": 12}],
+        },
+    )
+
+    def fake_get(url, params):
+        calls.append((url, params))
+        if url == packaging.ANALYTICS:
+            return {
+                "columnHeaders": [
+                    {"name": "video"}, {"name": "views"}, {"name": "averageViewDuration"},
+                    {"name": "averageViewPercentage"}, {"name": "likes"}, {"name": "comments"},
+                    {"name": "shares"}, {"name": "subscribersGained"}, {"name": "subscribersLost"},
+                ],
+                "rows": [["video-1", 100, 32, 88, 10, 1, 2, 1, 0]],
+            }
+        if url == packaging.YT + "videos":
+            return {"items": [{"id": "video-1", "snippet": {"title": "Müge Anlı kısa video"}}]}
+        raise AssertionError(f"Unexpected YouTube API URL: {url}")
+
+    monkeypatch.setattr(packaging, "_yt_get", fake_get)
+    result = packaging._collect_video_analytics()
+
+    assert result["available"] is True
+    assert result["videos"][0]["video_title"] == "Müge Anlı kısa video"
+    assert result["youtube_search_terms"]["terms"][0]["term"] == "Müge Anlı"
+    assert sum(1 for item in calls if isinstance(item, tuple) and item[0] == packaging.YT + "videos") == 1
+    assert sum(1 for item in calls if isinstance(item, tuple) and item[0] == "search_terms") == 1
