@@ -238,5 +238,18 @@ signal); every HTTP answer (even a 500) is seen. */
   video: (pid: string, jid: string, download = false) => `${api.defaults.baseURL}/studio/${pid}/exports/${jid}/video${download ? '?download=true' : ''}`,
   cleanVideo: (pid: string, draftId: string, download = true) => `${api.defaults.baseURL}/studio/${encodeURIComponent(pid)}/drafts/${encodeURIComponent(draftId)}/clean-video${download ? '?download=true' : ''}`,
   draftSrt: (pid: string, draftId: string) => `${api.defaults.baseURL}/studio/${encodeURIComponent(pid)}/drafts/${encodeURIComponent(draftId)}/subtitles.srt`,
+  youtubeDirectStatus: (): Promise<{ connected: boolean; upload_scope: boolean; needs_reconnect_for_upload: boolean; channel_id?: string }> =>
+    api.get('/publish/youtube-direct/status'),
+  youtubeDirectCategories: (regionCode = 'TR'): Promise<{ categories: { id: string; title: string }[] }> =>
+    api.get('/publish/youtube-direct/categories', { params: { region_code: regionCode } }),
+  startYouTubeDirectPublish: (pid: string, clipId: string, body: {
+    title: string; description: string; tags: string[]; category_id: string; privacy: 'public' | 'unlisted' | 'private';
+    subtitles?: boolean; title_card?: boolean;
+  }): Promise<{ job_id: string; status: string; progress: number }> =>
+    api.post(`/publish/youtube-direct/${encodeURIComponent(pid)}/clips/${encodeURIComponent(clipId)}`, body, { timeout: 0 }),
+  youtubeDirectPublishJob: (jobId: string): Promise<{
+    job_id: string; status: string; stage: string; progress: number; error?: string;
+    result?: { video_id: string; url: string; category_id: string; privacy: string };
+  }> => api.get(`/publish/youtube-direct/jobs/${encodeURIComponent(jobId)}`),
 }
 export { errorText, errorCode } from './errorText'
