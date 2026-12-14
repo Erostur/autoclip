@@ -31,7 +31,7 @@ def test_curated_catalog_includes_current_flagships():
     assert "gpt-4o" not in openai
     assert "gpt-4o-mini" not in openai
     assert "gemini-3.8-flash" in gemini
-    assert "gemini-2.5-flash" in gemini
+    assert "gemini-2.5-flash" not in gemini
     assert "gemini-1.5-pro" not in gemini
     assert "deepseek-flash" in deepseek
     assert "deepseek-v4-pro" in deepseek
@@ -41,7 +41,7 @@ def test_curated_catalog_includes_current_flagships():
     assert "kimi-k3" in kimi
     assert "siliconflow" not in model_catalog.CURATED_MODELS
     assert model_catalog.default_model_for("dashscope") == "qwen-plus"
-    assert model_catalog.default_model_for("gemini") == "gemini-2.5-flash"
+    assert model_catalog.default_model_for("gemini") == "gemini-3.8-flash"
     assert model_catalog.default_model_for("deepseek") == "deepseek-flash"
     assert model_catalog.default_model_for("seed") == "doubao-seed-2-1-lite-260915"
 
@@ -57,7 +57,7 @@ def test_is_chat_model_drops_embeddings_and_media():
     assert model_catalog.is_chat_model("glm-4-flash", "openai", official=False)
     assert not model_catalog.is_chat_model("bge-m3-embedding", "openai", official=False)
     assert model_catalog.is_chat_model("gemini-3.8-flash", "gemini")
-    assert model_catalog.is_chat_model("gemini-2.5-flash", "gemini")
+    assert not model_catalog.is_chat_model("gemini-2.5-flash", "gemini")
     assert not model_catalog.is_chat_model("imagen-4.0-generate", "gemini")
     assert not model_catalog.is_chat_model("gemini-3.8-live", "gemini")
     assert not model_catalog.is_chat_model("gemini-3.1-flash-image", "gemini")
@@ -181,7 +181,7 @@ def test_list_available_models_gemini_pagination(monkeypatch):
     result = asyncio.run(model_catalog.list_available_models("gemini", api_key="AIza-test-key-123456"))
     assert result.source == "live"
     assert "gemini-3-pro" in result.models
-    assert "gemini-2.5-flash" in result.models
+    assert "gemini-2.5-flash" not in result.models
     assert "embedding-001" not in result.models
     assert "imagen-4.0" not in result.models
     assert len(_FakeAsyncClient.calls) == 2
