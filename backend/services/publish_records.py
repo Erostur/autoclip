@@ -113,6 +113,12 @@ def normalize_record(raw: dict[str, Any], *, project_id: str, project_name: str 
         "provider": channel,  # legacy alias preserved
         "platforms": platforms,
         "title": str(raw.get("title") or ""),
+        "description": str(raw.get("description") or ""),
+        "tags": list(raw.get("tags") or []),
+        "category_id": str(raw.get("category_id") or ""),
+        "content_type": str(raw.get("content_type") or ""),
+        "aspect": str(raw.get("aspect") or ""),
+        "duration_sec": raw.get("duration_sec"),
         "visibility": visibility,
         "mode": mode,
         "scheduled_at": scheduled_at,
