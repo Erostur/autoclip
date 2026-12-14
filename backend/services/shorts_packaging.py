@@ -102,7 +102,10 @@ def _clipsmith_uploaded_shorts_ids() -> list[str]:
             continue
         content_type = str(record.get("content_type") or "").lower()
         aspect = str(record.get("aspect") or "")
-        duration = float(record.get("duration_sec") or 0)
+        try:
+            duration = float(record.get("duration_sec") or 0)
+        except (TypeError, ValueError):
+            duration = 0.0
         is_shorts = content_type == "shorts" or (aspect == "9:16" and 0 < duration <= 180)
         if not is_shorts:
             continue
