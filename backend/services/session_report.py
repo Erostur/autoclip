@@ -59,6 +59,7 @@ def build_session_report(project_id: str) -> dict[str, Any]:
         titles = []
 
     reporting_manifest = _read_json(metadata / "youtube-reporting" / "manifest.json")
+    speaker_timeline = _read_json(metadata / "speaker_timeline.json")
     try:
         workspace = store.read(project_id)
     except Exception:
@@ -148,6 +149,7 @@ def build_session_report(project_id: str) -> dict[str, Any]:
         "rendering": {
             "jobs": safe_jobs,
             "output_variants": safe_variants,
+            "speaker_timeline": speaker_timeline,
         },
         "publishing": {
             "records": records,
