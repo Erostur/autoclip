@@ -12,7 +12,6 @@ import time
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlparse, parse_qs
 
 import requests
 
