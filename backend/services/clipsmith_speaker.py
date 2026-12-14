@@ -127,8 +127,22 @@ def analyze(video: Path, start: float, end: float, workdir: Path | None = None) 
         rows.sort(key=lambda row: (row["start_sec"], row["end_sec"]))
         if not rows:
             raise RuntimeError("gemini_no_usable_speaker_intervals")
-        trusted = [row for row in rows if row["confidence"] >= 0.82 and row["position"] != "unknown"]
-        covered = sum(max(0.0, row["end_sec"] - row["start_sec"]) for row in trusted)
+        trusted = sorted(
+            (row for row in rows if row["confidence"] >= 0.82 and row["position"] != "unknown"),
+            key=lambda row: (row["start_sec"], row["end_sec"]),
+        )
+        covered = 0.0
+        union_start = union_end = None
+        for row in trusted:
+            if union_start is None:
+                union_start, union_end = row["start_sec"], row["end_sec"]
+            elif row["start_sec"] <= union_end:
+                union_end = max(union_end, row["end_sec"])
+            else:
+                covered += union_end - union_start
+                union_start, union_end = row["start_sec"], row["end_sec"]
+        if union_start is not None:
+            covered += union_end - union_start
         coverage = min(1.0, covered / max(1.0, clip_duration))
         return {
             "available": True,
