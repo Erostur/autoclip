@@ -160,8 +160,14 @@ def _http_error(e: Exception) -> HTTPException:
         return HTTPException(status_code=401, detail=message)
     if message == "youtube_upload_scope_missing_reconnect_required":
         return HTTPException(status_code=409, detail=message)
+    if message.startswith("youtube_api_401"):
+        return HTTPException(status_code=401, detail=message)
     if message.startswith("youtube_api_403"):
         return HTTPException(status_code=403, detail=message)
+    if message.startswith("youtube_api_429"):
+        return HTTPException(status_code=429, detail=message)
+    if message.startswith("youtube_api_5"):
+        return HTTPException(status_code=503, detail=message)
     return _publisher_error(e)
 
 
