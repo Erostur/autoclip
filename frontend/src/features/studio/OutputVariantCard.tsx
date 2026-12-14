@@ -87,6 +87,14 @@ export default function OutputVariantCard({ projectId, variant, draft, job, onRe
         {' · '}{post.seo_research.competitor_research_available
           ? `${post.seo_research.competitor_video_count} ${t('rakip video')} · ${post.seo_research.sampled_comment_count} ${t('örnek yorum')}`
           : t('rakip araştırması erişilemedi')}
+        {' · '}{post.seo_research.owned_search_term_count
+          ? `${post.seo_research.owned_search_term_count} ${t('kanal arama terimi')}`
+          : t('kanal arama terimi bulunamadı')}
+        {' · '}{post.seo_research.reporting_archive_available
+          ? (post.seo_research.daily_reports_archived
+            ? `${post.seo_research.daily_reports_archived} ${t('günlük rapor arşivlendi')}`
+            : t('Reporting API ilk günlük raporu bekliyor'))
+          : t('Reporting API erişilemedi')}
       </p>}
       {!!(post?.search_queries?.length || post?.hashtags?.length || post?.entities?.length) && <details className="ac-disclosure">
         <summary>{t('SEO arama sorguları ve etiketler')}</summary>
