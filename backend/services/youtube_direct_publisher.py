@@ -342,7 +342,13 @@ def start_publish(project_id: str, clip_id: str, *, title: str, description: str
             _persist_publish_record(state, "failed", error=message)
 
     from backend.services.publish_runner import get_publish_runner
-    get_publish_runner().submit(job_id, run)
+    try:
+        get_publish_runner().submit(job_id, run)
+    except Exception as error:
+        message = str(error)[:500]
+        update(status="failed", stage="failed", error=message)
+        _persist_publish_record(state, "failed", error=message)
+        raise
     return {"job_id": job_id, "status": "queued", "progress": 0}
 
 def _clip_transcript(project_id: str, clip_id: str, clip: dict[str, Any]) -> str:
