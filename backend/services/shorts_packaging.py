@@ -391,7 +391,7 @@ def enrich_selected_clips(clips: list[dict[str, Any]], verified_clips: list[Any]
         "channel_youtube_search_terms": analytics.get("youtube_search_terms", {"available": False, "terms": []}),
         "daily_reporting_archive": analytics.get("reporting_archive", {"available": False}),
         "competitor_recent_video_research": competitors,
-        "research_policy": "Observed public views/likes/comments and sampled top-level comments; not search-volume data.",
+        "research_policy": "Public competitor views/likes/comments are observed signals; owned-channel YT_SEARCH terms are actual queries that drove views on this channel only. Neither is total market search volume.",
     }
     try:
         response = _parse_response(call(prompt, payload))
