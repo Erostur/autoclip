@@ -93,6 +93,7 @@ class YouTubeDirectPublishBody(BaseModel):
     description: str = Field("", max_length=4900)
     tags: list[str] = Field(default_factory=list)
     category_id: str = Field(..., pattern=r"^\d{1,4}$")
+    category_approved: bool = Field(False, description="Kullanıcı kategori önerisini veya seçimini açıkça onayladı")
     privacy: str = Field("private", pattern=r"^(public|unlisted|private)$")
     subtitles: bool = True
     title_card: bool = True
@@ -226,7 +227,8 @@ async def start_youtube_direct_publish(project_id: str, clip_id: str, body: YouT
     try:
         return youtube_direct.start_publish(
             project_id, clip_id, title=body.title, description=body.description,
-            tags=body.tags, category_id=body.category_id, privacy=body.privacy,
+            tags=body.tags, category_id=body.category_id, category_approved=body.category_approved,
+            privacy=body.privacy,
             subtitles=body.subtitles, title_card=body.title_card,
         )
     except Exception as error:  # noqa: BLE001

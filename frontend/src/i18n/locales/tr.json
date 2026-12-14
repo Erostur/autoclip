@@ -3301,5 +3301,11 @@
   "Delete record": "Kaydı sil",
   "Download kit": "Yayın paketini indir",
   "youtube_direct": "YouTube (doğrudan)",
-  "publish.youtube_direct": "YouTube'a doğrudan yükle"
+  "publish.youtube_direct": "YouTube'a doğrudan yükle",
+  "youtubeCategory.approveSuggestion": "Önerilen kategoriyi onayla",
+  "youtubeCategory.approved": "Kategori onaylandı",
+  "speakerCenter.label": "Konuşmacı merkez kontrolü",
+  "speakerCenter.verified": "Doğrulandı",
+  "speakerCenter.safeFallback": "Güvenli tam-kare yedeği kullanıldı",
+  "speakerCenter.needsReview": "Elle kontrol gerekli"
 }

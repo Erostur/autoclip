@@ -260,6 +260,7 @@ def _persist_publish_record(state: dict[str, Any], status_value: str, *, result=
         "description": str(state.get("description") or "")[:4900],
         "tags": list(state.get("tags") or []),
         "category_id": str(state.get("category_id") or ""),
+        "category_approved": bool(state.get("category_approved")),
         "content_type": "shorts",
         "aspect": "9:16",
         "duration_sec": state.get("duration_sec"),
@@ -282,7 +283,8 @@ def _persist_publish_record(state: dict[str, Any], status_value: str, *, result=
     temporary.replace(path)
 
 def start_publish(project_id: str, clip_id: str, *, title: str, description: str = "",
-                  tags: list[str] | None = None, category_id: str, privacy: str = "private",
+                  tags: list[str] | None = None, category_id: str, category_approved: bool = False,
+                  privacy: str = "private",
                   subtitles: bool = True, title_card: bool = True) -> dict[str, Any]:
     current = status()
     if not current.get("connected"):
@@ -293,12 +295,15 @@ def start_publish(project_id: str, clip_id: str, *, title: str, description: str
         raise ValueError("upload_privacy_invalid")
     if not str(category_id).isdigit():
         raise ValueError("upload_category_invalid")
-    job_id = "yd_" + uuid.uuid4().hex[:16]
+    if category_approved is not True:
+        raise ValueError("youtube_category_not_approved")
+    job_id = "yd_" + uuid.uuid4().hex[:16>
     state: dict[str, Any] = {
         "job_id": job_id, "record_id": job_id, "project_id": project_id, "clip_id": clip_id,
         "status": "queued", "stage": "queued", "progress": 0,
         "title": str(title or "")[:100], "description": str(description or "")[:4900],
         "tags": list(tags or []), "category_id": str(category_id),
+        "category_approved": True,
         "privacy": privacy, "created_at": time.time(), "updated_at": time.time(),
     }
     _write_job(state)

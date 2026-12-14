@@ -99,3 +99,15 @@ def test_gemini_category_suggestion_is_cached_per_clip(tmp_path, monkeypatch):
     assert result["available"] is True
     assert result["cached"] is True
     assert result["category_id"] == "24"
+
+
+
+def test_direct_youtube_publish_requires_explicit_category_approval(monkeypatch):
+    monkeypatch.setattr(youtube, "status", lambda: {
+        "connected": True, "upload_scope": True, "needs_reconnect_for_upload": False,
+    })
+    with pytest.raises(ValueError, match="youtube_category_not_approved"):
+        youtube.start_publish(
+            "project", "studio-0123456789abcdef0123456789abcdef",
+            title="Test", category_id="24",
+        )

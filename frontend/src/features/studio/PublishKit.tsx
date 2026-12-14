@@ -56,6 +56,7 @@ export default function PublishKit({ projectId, variant, job, post, onPostChange
   const [youtubeCategories, setYoutubeCategories] = useState<{ id: string; title: string }[]>([])
   const [youtubeCategorySuggestion, setYoutubeCategorySuggestion] = useState<{ available: boolean; category_id?: string; category_name?: string; reason?: string; confidence?: number } | null>(null)
   const [youtubeCategoryId, setYoutubeCategoryId] = useState('')
+  const [youtubeCategoryApproved, setYoutubeCategoryApproved] = useState(false)
   const [youtubePrivacy, setYoutubePrivacy] = useState<'public' | 'unlisted' | 'private'>('private')
   const [youtubeUploading, setYoutubeUploading] = useState(false)
   const [youtubeProgress, setYoutubeProgress] = useState<number | null>(null)
@@ -66,7 +67,14 @@ export default function PublishKit({ projectId, variant, job, post, onPostChange
     summary: { candidate_count: number; quality_approved_count: number; rendered_count: number; upload_count: number; upload_success_count: number; upload_failed_count: number };
     warnings: string[];
     rendering?: {
-      jobs?: { job_id: string; title: string; status: string; degraded_plain_render?: boolean; qa?: { checks?: { checker: string; outcome: string; bucket: string }[] } | null }[];
+      jobs?: {
+        job_id: string; title: string; status: string; degraded_plain_render?: boolean;
+        speaker_center_verification?: {
+          available?: boolean; verified?: boolean; centered_speech_share?: number;
+          fallback_applied?: boolean; fallback_layout?: string; reason?: string;
+        } | null;
+        qa?: { checks?: { checker: string; outcome: string; bucket: string }[] } | null;
+      }[];
       speaker_timelines?: { verified: boolean; trusted_coverage?: number; model?: string; start_sec?: number; end_sec?: number }[];
     };
   } | null>(null)
@@ -96,6 +104,7 @@ export default function PublishKit({ projectId, variant, job, post, onPostChange
     if (variant?.status !== 'completed' || !variant.render_job_id) return
     let cancelled = false
     setYoutubeStatusLoading(true)
+    setYoutubeCategoryApproved(false)
     void (async () => {
       try {
         const status = await studioApi.youtubeDirectStatus()
@@ -241,6 +250,7 @@ export default function PublishKit({ projectId, variant, job, post, onPostChange
         const suggestion = await studioApi.youtubeDirectCategorySuggestion(projectId, `studio-${variant?.render_job_id || ''}`)
         setYoutubeCategorySuggestion(suggestion)
         setYoutubeCategoryId(suggestion.available ? suggestion.category_id || '' : '')
+        setYoutubeCategoryApproved(false)
       }
       acToast.success({ key: 'youtube-direct-auth', content: t('YouTube yükleme izni etkinleştirildi.') })
     } catch (error) {
@@ -254,7 +264,7 @@ export default function PublishKit({ projectId, variant, job, post, onPostChange
   }
 
   const uploadDirectToYouTube = async () => {
-    if (!variant?.render_job_id || !youtubeCategoryId || youtubeUploading) return
+    if (!variant?.render_job_id || !youtubeCategoryId || !youtubeCategoryApproved || youtubeUploading) return
     setYoutubeUploading(true)
     setYoutubeProgress(0)
     setYoutubeUploadError('')
@@ -265,6 +275,7 @@ export default function PublishKit({ projectId, variant, job, post, onPostChange
         description: post.description,
         tags: post.tags,
         category_id: youtubeCategoryId,
+        category_approved: youtubeCategoryApproved,
         privacy: youtubePrivacy,
         subtitles: true,
         title_card: true,
@@ -428,11 +439,13 @@ export default function PublishKit({ projectId, variant, job, post, onPostChange
           <ul>
             {sessionReport.rendering.jobs.map(job => {
               const face = job.qa?.checks?.find(check => check.checker === 'face')
+              const speakerCheck = job.speaker_center_verification
               return (
                 <li key={job.job_id}>
                   {job.title || job.job_id}: {job.status}
                   {face ? ` · Yüz/kadraj QA: ${face.outcome} (${face.bucket})` : ` · ${t('Render sonrası yüz kontrolü bekleniyor')}`}
                   {job.degraded_plain_render ? ` · ${t('Sade yedek çıktı')}` : ''}
+                  {speakerCheck ? ` · ${t('speakerCenter.label')}: ${speakerCheck.verified ? t('speakerCenter.verified') : speakerCheck.fallback_applied ? t('speakerCenter.safeFallback') : t('speakerCenter.needsReview')}${speakerCheck.centered_speech_share !== undefined ? ` (${Math.round(speakerCheck.centered_speech_share * 100)}%)` : ''}` : ''}
                 </li>
               )
             })}
@@ -475,7 +488,7 @@ export default function PublishKit({ projectId, variant, job, post, onPostChange
                 aria-label={t('YouTube kategorisi')}
                 placeholder={t('Kategori seçin')}
                 value={youtubeCategoryId || undefined}
-                onChange={value => setYoutubeCategoryId(value)}
+                onChange={value => { setYoutubeCategoryId(value); setYoutubeCategoryApproved(true) }}
                 style={{ minWidth: 210 }}
                 options={youtubeCategories.map(item => ({ value: item.id, label: item.title }))}
                 disabled={youtubeUploading}
@@ -492,7 +505,13 @@ export default function PublishKit({ projectId, variant, job, post, onPostChange
                 ]}
                 disabled={youtubeUploading}
               />
-              <Btn size="sm" variant="cta" loading={youtubeUploading} disabled={!youtubeCategoryId || youtubeUploading} onClick={() => void uploadDirectToYouTube()}>
+              {youtubeCategorySuggestion?.available && !youtubeCategoryApproved && (
+                <Btn size="sm" variant="text" disabled={!youtubeCategoryId || youtubeUploading} onClick={() => setYoutubeCategoryApproved(true)}>
+                  {t('youtubeCategory.approveSuggestion')}
+                </Btn>
+              )}
+              {youtubeCategoryApproved && <span className="studio-muted">{t('youtubeCategory.approved')}</span>}
+              <Btn size="sm" variant="cta" loading={youtubeUploading} disabled={!youtubeCategoryId || !youtubeCategoryApproved || youtubeUploading} onClick={() => void uploadDirectToYouTube()}>
                 {t('YouTube’a doğrudan yükle')}
               </Btn>
             </div>
