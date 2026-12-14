@@ -222,7 +222,7 @@ def begin(provider):
             except OSError:
                 raise HTTPException(503, 'channel_callback') from None
             result['url'] = GOOGLE_AUTH + '?' + urlencode(dict(client_id=cid, redirect_uri=flow['redirect'],
-                response_type='code', scope='https://www.googleapis.com/auth/youtube.readonly https://www.googleapis.com/auth/yt-analytics.readonly',
+                response_type='code', scope='https://www.googleapis.com/auth/youtube.readonly https://www.googleapis.com/auth/yt-analytics.readonly https://www.googleapis.com/auth/youtube.upload',
                 access_type='offline', prompt='select_account consent', state=flow['state'],
                 code_challenge=challenge, code_challenge_method='S256'))
         else:
