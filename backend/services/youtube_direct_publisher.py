@@ -297,7 +297,7 @@ def start_publish(project_id: str, clip_id: str, *, title: str, description: str
         raise ValueError("upload_category_invalid")
     if category_approved is not True:
         raise ValueError("youtube_category_not_approved")
-    job_id = "yd_" + uuid.uuid4().hex[:16>
+    job_id = "yd_" + uuid.uuid4().hex[:16]
     state: dict[str, Any] = {
         "job_id": job_id, "record_id": job_id, "project_id": project_id, "clip_id": clip_id,
         "status": "queued", "stage": "queued", "progress": 0,
