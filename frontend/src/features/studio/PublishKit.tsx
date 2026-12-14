@@ -34,6 +34,7 @@ export default function PublishKit({ projectId, variant, job, post, onPostChange
   const [launching, setLaunching] = useState(false)
   const [youtubeStatus, setYoutubeStatus] = useState<{ connected: boolean; upload_scope: boolean; needs_reconnect_for_upload: boolean } | null>(null)
   const [youtubeCategories, setYoutubeCategories] = useState<{ id: string; title: string }[]>([])
+  const [youtubeCategorySuggestion, setYoutubeCategorySuggestion] = useState<{ available: boolean; category_id?: string; category_name?: string; reason?: string; confidence?: number } | null>(null)
   const [youtubeCategoryId, setYoutubeCategoryId] = useState('')
   const [youtubePrivacy, setYoutubePrivacy] = useState<'public' | 'unlisted' | 'private'>('private')
   const [youtubeUploading, setYoutubeUploading] = useState(false)
@@ -62,6 +63,11 @@ export default function PublishKit({ projectId, variant, job, post, onPostChange
         if (status.connected) {
           const response = await studioApi.youtubeDirectCategories('TR')
           if (!cancelled) setYoutubeCategories(response.categories || [])
+          const suggestion = await studioApi.youtubeDirectCategorySuggestion(projectId, `studio-${variant.render_job_id}`)
+          if (!cancelled) {
+            setYoutubeCategorySuggestion(suggestion)
+            if (suggestion.available && suggestion.category_id) setYoutubeCategoryId(current => current || suggestion.category_id || '')
+          }
         }
       } catch {
         if (!cancelled) setYoutubeStatus({ connected: false, upload_scope: false, needs_reconnect_for_upload: false })
@@ -322,6 +328,14 @@ export default function PublishKit({ projectId, variant, job, post, onPostChange
           <p className="studio-muted">{t('Doğrudan yükleme izni eksik. Ayarlar bölümünden YouTube hesabınızı yeniden bağlayıp video yükleme iznini onaylayın.')}</p>
         ) : (
           <>
+            {youtubeCategorySuggestion?.available && (
+              <p className="studio-muted">
+                {t('Gemini kategori önerisi')}: <strong>{youtubeCategorySuggestion.category_name}</strong>
+                {youtubeCategorySuggestion.reason ? ` · ${youtubeCategorySuggestion.reason}` : ''}
+                {youtubeCategorySuggestion.confidence !== undefined ? ` · ${Math.round(youtubeCategorySuggestion.confidence * 100)}%` : ''}
+                {' · '}{t('Yüklemeden önce kategoriyi onaylayın veya değiştirin.')}
+              </p>
+            )}
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
               <Select
                 aria-label={t('YouTube kategorisi')}
