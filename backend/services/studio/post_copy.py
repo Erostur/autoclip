@@ -268,14 +268,16 @@ def build_posts(title: str, lines: list[str], platforms: list[str], *, source: s
     research = research_context or {}
     analytics = research.get('channel_analytics') if isinstance(research.get('channel_analytics'), dict) else {}
     competitors = research.get('competitor_research') if isinstance(research.get('competitor_research'), dict) else {}
+    owned_search = analytics.get('youtube_search_terms') if isinstance(analytics.get('youtube_search_terms'), dict) else {}
+    reporting_archive = analytics.get('reporting_archive') if isinstance(analytics.get('reporting_archive'), dict) else {}
     research_summary = {
         'channel_analytics_available': bool(analytics.get('available')),
         'competitor_research_available': bool(competitors.get('available')),
         'competitor_video_count': len(competitors.get('videos') or []),
         'sampled_comment_count': sum(len(item.get('top_comments') or []) for item in (competitors.get('videos') or []) if isinstance(item, dict)),
-        'owned_search_term_count': len(((analytics.get('youtube_search_terms') or {}).get('terms') or [])),
-        'reporting_archive_available': bool((analytics.get('reporting_archive') or {}).get('available')),
-        'daily_reports_archived': int((analytics.get('reporting_archive') or {}).get('archived_reports') or 0),
+        'owned_search_term_count': len((owned_search.get('terms') or [])),
+        'reporting_archive_available': bool(reporting_archive.get('available')),
+        'daily_reports_archived': int(reporting_archive.get('archived_reports') or 0),
         'search_volume': 'not_measured',
     }
     if research_context is not None:
