@@ -117,7 +117,7 @@ def test_the_designed_outro_is_used_and_cached_per_output_spec(source, tmp_path,
     assert max(frame) < 60
 
 
-def test_a_failed_outro_delivers_the_video_without_it(tmp_path, monkeypatch):
+def test_a_failed_required_outro_does_not_deliver_an_unbranded_success(tmp_path, monkeypatch):
     from backend.services import output_branding
 
     def broken(*_args):
@@ -125,8 +125,10 @@ def test_a_failed_outro_delivers_the_video_without_it(tmp_path, monkeypatch):
     monkeypatch.setattr(output_branding, '_append', broken)
     source, destination = tmp_path / 'render.mp4', tmp_path / 'final.mp4'
     source.write_bytes(b'video')
-    output_branding.append_outro(source, destination, width=1080, height=1920)
-    assert destination.read_bytes() == b'video'
+    with pytest.raises(RuntimeError, match='outro olmadan çıktı teslim edilmeyecek'):
+        output_branding.append_outro(source, destination, width=1080, height=1920)
+    assert source.read_bytes() == b'video'
+    assert not destination.exists()
     assert not list(tmp_path.glob('*.branding.part.mp4'))
 
 
