@@ -33,8 +33,8 @@ _GEMINI_RETIRED_PRESET_MODELS = frozenset({
     "gemini-3.5-flash",
     "gemini-3.5-flash-lite",
 })
-_GEMINI_FALLBACK_MODEL = "gemini-2.5-flash"
-_GEMINI_LITE_FALLBACK_MODEL = "gemini-2.5-flash-lite"
+_GEMINI_FALLBACK_MODEL = "gemini-3.8-flash"
+_GEMINI_LITE_FALLBACK_MODEL = "gemini-3.5-flash-lite"
 _GEMINI_3X_PRIMARY_FALLBACK = "gemini-3.8-flash"
 _GEMINI_3X_SECONDARY_FALLBACK = "gemini-3.7-flash"
 _GEMINI_3X_LITE_FALLBACK = "gemini-3.5-flash-lite"
@@ -72,8 +72,6 @@ def _attach_gemini_error_body(error: BaseException) -> None:
 def gemini_low_thinking_kwargs(model: str) -> dict[str, Any]:
     """Low-latency thinkingConfig hints for official Gemini models (2.5 uses budget=0; 3.x/4.x use level=LOW)."""
     bare = (model or "").removeprefix("models/").strip().lower()
-    if bare.startswith("gemini-2.5-flash"):
-        return {"thinking_budget": 0}
     if bare.startswith(("gemini-3.", "gemini-3-", "gemini-4.", "gemini-4-")):
         return {"thinking_level": "LOW"}
     return {}
