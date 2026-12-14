@@ -242,6 +242,9 @@ signal); every HTTP answer (even a 500) is seen. */
     api.get('/publish/youtube-direct/status'),
   youtubeDirectCategories: (regionCode = 'TR'): Promise<{ categories: { id: string; title: string }[] }> =>
     api.get('/publish/youtube-direct/categories', { params: { region_code: regionCode } }),
+  youtubeDirectCategorySuggestion: (pid: string, clipId: string): Promise<{
+    available: boolean; category_id?: string; category_name?: string; reason?: string; confidence?: number; requires_user_approval?: boolean;
+  }> => api.post(`/publish/youtube-direct/${encodeURIComponent(pid)}/clips/${encodeURIComponent(clipId)}/category-suggestion`),
   startYouTubeDirectPublish: (pid: string, clipId: string, body: {
     title: string; description: string; tags: string[]; category_id: string; privacy: 'public' | 'unlisted' | 'private';
     subtitles?: boolean; title_card?: boolean;
