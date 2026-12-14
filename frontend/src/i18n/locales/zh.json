@@ -3165,7 +3165,6 @@
   "Özel logoyu kaldır (varsayılana dön)": "移除自定义标志（恢复默认）",
   "Kanal logosunu videolara ekle": "在视频中添加频道标志",
   "Logo konumu": "标志位置",
-  "Videoda logonun yerleşeceği alanı seçin。": "选择标志在视频中的位置。",
   "Logo boyutu": "标志大小",
   "Video genişliğinin yüzdesi.": "视频宽度百分比。",
   "Logo saydamlığı": "标志透明度",
@@ -3198,5 +3197,6 @@
   "Kısa giriş bağlamı": "简短开场背景",
   "Bu kısa olgusal metin yayın açıklamasına bağlam sağlar; videoya büyük yazı olarak basılmaz.": "这段简短事实文字用于发布说明，不会以大字烧录到视频中。",
   "Outro ayarları": "片尾设置",
-  "Marka ayarları alınamadı.": "无法读取品牌设置。"
+  "Marka ayarları alınamadı.": "无法读取品牌设置。",
+  "Videoda logonun yerleşeceği alanı seçin.": "选择标志在视频中的位置。"
 }
