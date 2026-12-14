@@ -52,6 +52,7 @@ export default function PublishKit({ projectId, variant, job, post, onPostChange
   const [packing, setPacking] = useState(false)
   const [launching, setLaunching] = useState(false)
   const [youtubeStatus, setYoutubeStatus] = useState<{ connected: boolean; upload_scope: boolean; needs_reconnect_for_upload: boolean } | null>(null)
+  const [youtubeStatusLoading, setYoutubeStatusLoading] = useState(true)
   const [youtubeCategories, setYoutubeCategories] = useState<{ id: string; title: string }[]>([])
   const [youtubeCategorySuggestion, setYoutubeCategorySuggestion] = useState<{ available: boolean; category_id?: string; category_name?: string; reason?: string; confidence?: number } | null>(null)
   const [youtubeCategoryId, setYoutubeCategoryId] = useState('')
@@ -94,6 +95,7 @@ export default function PublishKit({ projectId, variant, job, post, onPostChange
   useEffect(() => {
     if (variant?.status !== 'completed' || !variant.render_job_id) return
     let cancelled = false
+    setYoutubeStatusLoading(true)
     void (async () => {
       try {
         const status = await studioApi.youtubeDirectStatus()
@@ -110,6 +112,8 @@ export default function PublishKit({ projectId, variant, job, post, onPostChange
         }
       } catch {
         if (!cancelled) setYoutubeStatus({ connected: false, upload_scope: false, needs_reconnect_for_upload: false })
+      } finally {
+        if (!cancelled) setYoutubeStatusLoading(false)
       }
     })()
     return () => { cancelled = true }
@@ -440,7 +444,9 @@ export default function PublishKit({ projectId, variant, job, post, onPostChange
       <section className="studio-publish-section" style={{ width: '100%' }}>
         <h2>{t('YouTube doğrudan yükleme')}</h2>
         <p className="studio-muted">{t('Doğrudan yüklemeler YouTube Data API kotası kullanır; günlük sınır hesabınıza ve kanalınıza bağlıdır.')}</p>
-        {!youtubeStatus?.connected ? (
+        {youtubeStatusLoading ? (
+          <p className="studio-muted">{t('YouTube bağlantı durumu kontrol ediliyor…')}</p>
+        ) : !youtubeStatus?.connected ? (
           <div>
             <p className="studio-muted">{t('YouTube kanal bağlantısı bulunamadı. Doğrudan yükleme için hesabınızı bağlayın.')}</p>
             <Btn size="sm" loading={youtubeUploading} disabled={youtubeUploading} onClick={() => void reconnectYouTubeForUpload()}>
