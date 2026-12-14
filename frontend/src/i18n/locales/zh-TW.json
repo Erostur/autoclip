@@ -3198,5 +3198,10 @@
   "3 kanca başlık üret": "產生 3 個鉤子標題",
   "Kısa giriş bağlamı": "簡短開場背景",
   "Bu kısa olgusal metin yayın açıklamasına bağlam sağlar; videoya büyük yazı olarak basılmaz.": "這段簡短事實文字用於發布說明，不會以大字燒錄到影片中。",
-  "Outro ayarları": "片尾設定"
+  "Outro ayarları": "片尾設定",
+  "kanal arama terimi": "頻道搜尋詞",
+  "kanal arama terimi bulunamadı": "目前沒有可用的頻道搜尋詞",
+  "günlük rapor arşivlendi": "已封存每日報告",
+  "Reporting API ilk günlük raporu bekliyor": "等待第一份每日 Reporting API 報告",
+  "Reporting API erişilemedi": "Reporting API 無法使用"
 }
