@@ -238,6 +238,10 @@ signal); every HTTP answer (even a 500) is seen. */
   video: (pid: string, jid: string, download = false) => `${api.defaults.baseURL}/studio/${pid}/exports/${jid}/video${download ? '?download=true' : ''}`,
   cleanVideo: (pid: string, draftId: string, download = true) => `${api.defaults.baseURL}/studio/${encodeURIComponent(pid)}/drafts/${encodeURIComponent(draftId)}/clean-video${download ? '?download=true' : ''}`,
   draftSrt: (pid: string, draftId: string) => `${api.defaults.baseURL}/studio/${encodeURIComponent(pid)}/drafts/${encodeURIComponent(draftId)}/subtitles.srt`,
+  sessionReport: (pid: string): Promise<{
+    summary: { candidate_count: number; quality_approved_count: number; rendered_count: number; upload_count: number; upload_success_count: number; upload_failed_count: number };
+    warnings: string[];
+  }> => api.get(`/studio/${encodeURIComponent(pid)}/session-report`),
   youtubeDirectStatus: (): Promise<{ connected: boolean; upload_scope: boolean; needs_reconnect_for_upload: boolean; channel_id?: string }> =>
     api.get('/publish/youtube-direct/status'),
   beginYouTubeChannelConnection: (): Promise<{ id: string; url: string; code?: string }> =>
