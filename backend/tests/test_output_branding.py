@@ -64,8 +64,11 @@ def test_append_outro_preserves_video_and_audio(source, tmp_path):
     assert 4.7 <= float(result['format']['duration']) <= 5.2  # 2 s content + the 3 s branded channel outro
 
 
-def test_disabled_outro_moves_content_without_extra_second(source, tmp_path):
-    from backend.services.output_branding import append_outro
+def test_disabled_outro_moves_content_without_extra_second(source, tmp_path, monkeypatch):
+    from backend.services import output_branding
+    append_outro = output_branding.append_outro
+    # Isolate the no-logo/no-outro path; default channel logo is enabled in production.
+    monkeypatch.setattr(output_branding, 'load_settings', lambda: output_branding.BrandingSettings(logo_enabled=False))
 
     output = tmp_path / 'plain.mp4'
     append_outro(source, output, width=640, height=360, enabled=False)
@@ -171,7 +174,7 @@ def test_custom_outro_without_audio_gets_silent_audio_track(source, tmp_path, mo
     output_branding.append_outro(source, final, width=640, height=360, enabled=True)
     result = probe(final)
     assert {stream['codec_type'] for stream in result['streams']} == {'video', 'audio'}
-    assert 3.7 <= float(result['format']['duration']) <= 4.3
+    assert 4.7 <= float(result['format']['duration']) <= 5.2  # 2 s content + fixed 3 s custom Outro
 
 
 
