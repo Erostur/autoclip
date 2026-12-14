@@ -58,3 +58,13 @@ def test_youtube_subtitle_strategy_requests_automatic_captions_first(tmp_path, m
         assert opts.get("writeautomaticsub") is True
         assert "tr" in opts.get("subtitleslangs", [])
         assert "format" not in opts
+
+
+def test_download_pipeline_never_starts_local_whisper_implicitly():
+    """API-first mode must not launch a local Whisper model when YouTube has no captions."""
+    import inspect
+
+    source = inspect.getsource(youtube.process_youtube_download_task)
+    assert "generate_subtitle_for_video" not in source
+    assert "Yerel Whisper otomatik başlatılmadı" in source
+    assert "altyazısız proje hazırlanıyor" in source
