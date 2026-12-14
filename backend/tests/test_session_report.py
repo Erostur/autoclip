@@ -1,0 +1,62 @@
+import json
+
+from backend.services import publish_records, session_report, studio
+
+
+def test_session_report_aggregates_project_evidence_and_publish_results(tmp_path, monkeypatch):
+    project_dir = tmp_path / "project-1"
+    metadata = project_dir / "metadata"
+    metadata.mkdir(parents=True)
+    (metadata / "quality_report.json").write_text(json.dumps({
+        "selection": {"candidates": 12, "selected": 7, "fallback_selected": 0, "truncated": 0}
+    }), encoding="utf-8")
+    (metadata / "duration_profile.json").write_text(json.dumps({
+        "min_clip_sec": 57.2, "target_clip_sec": [65, 82], "max_clip_sec": 85.3
+    }), encoding="utf-8")
+    (metadata / "growth_packaging_report.json").write_text(json.dumps({
+        "applied": True, "clips_enriched": 7
+    }), encoding="utf-8")
+    (metadata / "competitor_research.json").write_text(json.dumps({
+        "available": True, "videos": [{"video_id": "competitor-1"}]
+    }), encoding="utf-8")
+    (metadata / "video_audience_context.json").write_text(json.dumps({
+        "available": True, "videos": [{"views": 1000}]
+    }), encoding="utf-8")
+    (metadata / "step4_titles.json").write_text(json.dumps([
+        {"generated_title": "Başlık 1"}, {"generated_title": "Başlık 2"}
+    ]), encoding="utf-8")
+
+    monkeypatch.setattr("backend.core.path_utils.get_project_directory", lambda _pid: project_dir)
+    monkeypatch.setattr("backend.core.path_utils.get_data_directory", lambda: tmp_path / "data")
+    monkeypatch.setattr(studio.store, "read", lambda _pid: {
+        "jobs": [{"job_id": "job-1", "status": "completed", "title": "Render 1",
+                  "result": {"duration_sec": 78.0}}],
+        "output_variants": [{"id": "variant-1", "strategy_id": "youtube_shorts",
+                             "status": "completed", "render_job_id": "job-1"}],
+    })
+    monkeypatch.setattr(publish_records, "list_global_records", lambda **_kwargs: [
+        {"status": "completed", "platforms": ["youtube"]}
+    ])
+
+    report = session_report.build_session_report("project-1")
+    assert report["summary"]["candidate_count"] == 12
+    assert report["summary"]["quality_approved_count"] == 7
+    assert report["summary"]["rendered_count"] == 1
+    assert report["summary"]["upload_count"] == 1
+    assert report["summary"]["upload_success_count"] == 1
+    assert report["audience"]["competitor_research"]["available"] is True
+    assert report["seo"]["clips_enriched"] == 7
+    assert report["rendering"]["jobs"][0]["render_duration_sec"] == 78.0
+
+
+def test_session_report_tolerates_missing_optional_evidence(tmp_path, monkeypatch):
+    project_dir = tmp_path / "project-2"
+    project_dir.mkdir()
+    monkeypatch.setattr("backend.core.path_utils.get_project_directory", lambda _pid: project_dir)
+    monkeypatch.setattr("backend.core.path_utils.get_data_directory", lambda: tmp_path / "data")
+    monkeypatch.setattr(studio.store, "read", lambda _pid: {})
+    monkeypatch.setattr(publish_records, "list_global_records", lambda **_kwargs: [])
+    report = session_report.build_session_report("project-2")
+    assert report["summary"]["candidate_count"] == 0
+    assert report["summary"]["rendered_count"] == 0
+    assert report["warnings"]
