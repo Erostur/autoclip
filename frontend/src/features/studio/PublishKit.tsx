@@ -60,6 +60,7 @@ export default function PublishKit({ projectId, variant, job, post, onPostChange
   const [youtubeProgress, setYoutubeProgress] = useState<number | null>(null)
   const [youtubeUploadError, setYoutubeUploadError] = useState('')
   const [youtubeUploadUrl, setYoutubeUploadUrl] = useState('')
+  const [sessionReportLoading, setSessionReportLoading] = useState(false)
   const [sessionReport, setSessionReport] = useState<{
     summary: { candidate_count: number; quality_approved_count: number; rendered_count: number; upload_count: number; upload_success_count: number; upload_failed_count: number };
     warnings: string[];
@@ -399,6 +400,10 @@ export default function PublishKit({ projectId, variant, job, post, onPostChange
     {sessionReport && (
       <section className="studio-publish-section" style={{ width: '100%' }}>
         <h2>{t('Birleşik oturum raporu')}</h2>
+        <Btn size="sm" loading={sessionReportLoading} disabled={sessionReportLoading} onClick={() => {
+          setSessionReportLoading(true)
+          void studioApi.sessionReport(projectId).then(setSessionReport).catch(() => setSessionReport(null)).finally(() => setSessionReportLoading(false))
+        }}>{t('Raporu yenile')}</Btn>
         <p className="studio-muted">
           {t('Aday')}: {sessionReport.summary.candidate_count} ·
           {t('Kalite onaylı')}: {sessionReport.summary.quality_approved_count} ·
