@@ -133,6 +133,8 @@ def build_session_report(project_id: str) -> dict[str, Any]:
     warnings: list[str] = []
     if not audience.get("available"):
         warnings.append("YouTube kanal Analytics verisi bu oturumda alınamadı veya bağlı kanal yok.")
+    if safe_variants and not speaker_timelines:
+        warnings.append("Gemini konuşmacı zaman çizelgesi kaydı yok; birden fazla yüz görülen sahnelerde sistem geniş kadrajı tercih eder.")
     if not reporting_manifest.get("reports"):
         warnings.append("YouTube Reporting API arşivinde henüz indirilen günlük rapor yok.")
     if not competitors.get("available"):
