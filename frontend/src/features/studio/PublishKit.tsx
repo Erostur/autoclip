@@ -44,7 +44,10 @@ export default function PublishKit({ projectId, variant, job, post, onPostChange
   const [sessionReport, setSessionReport] = useState<{
     summary: { candidate_count: number; quality_approved_count: number; rendered_count: number; upload_count: number; upload_success_count: number; upload_failed_count: number };
     warnings: string[];
-    rendering?: { jobs?: { job_id: string; title: string; status: string; degraded_plain_render?: boolean; qa?: { checks?: { checker: string; outcome: string; bucket: string }[] } | null }[] };
+    rendering?: {
+      jobs?: { job_id: string; title: string; status: string; degraded_plain_render?: boolean; qa?: { checks?: { checker: string; outcome: string; bucket: string }[] } | null }[];
+      speaker_timelines?: { verified: boolean; trusted_coverage?: number; model?: string; start_sec?: number; end_sec?: number }[];
+    };
   } | null>(null)
   const uiLocale = i18n?.language
   const outputLanguages = useOutputLanguages(uiLocale)
@@ -386,6 +389,12 @@ export default function PublishKit({ projectId, variant, job, post, onPostChange
         {sessionReport.warnings.length > 0 && (
           <ul>{sessionReport.warnings.map((warning, index) => <li key={index}>{warning}</li>)}</ul>
         )}
+        {sessionReport.rendering?.speaker_timelines?.length ? (
+          <p className="studio-muted">
+            {t('Konuşmacı eşleşmesi')}: {sessionReport.rendering.speaker_timelines.filter(item => item.verified).length}
+            / {sessionReport.rendering.speaker_timelines.length} {t('yüksek güvenli klip')}
+          </p>
+        ) : null}
         {sessionReport.rendering?.jobs?.length ? (
           <ul>
             {sessionReport.rendering.jobs.map(job => {
