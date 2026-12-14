@@ -252,8 +252,11 @@ def export_meta(project_id: str, source_id: str):
     duration = float(info.get('duration') or 0)
     if not math.isfinite(duration) or duration <= 0:
         raise UserFacingError('无法读取成片时长')
+    result = job.get('result') if isinstance(job.get('result'), dict) else {}
+    brand_outro = bool(job.get('brand_outro')) and not bool(result.get('degraded_plain_render'))
     return {'id': source_id, 'title': job['title'], 'generated_title': job['title'],
             'start_time': to_srt_time(0), 'end_time': to_srt_time(duration), 'duration_sec': duration, 'source_type': 'studio',
             'studio_job_id': job_id, 'draft_id': job['draft_id'], 'revision': job['revision'],
             'video_path': str(path), 'width': info.get('width'), 'height': info.get('height'),
-            'warnings': (job.get('result') or {}).get('warnings') or []}
+            'brand_outro': brand_outro,
+            'warnings': (result.get('warnings') or [])}
