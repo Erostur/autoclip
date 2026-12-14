@@ -3198,5 +3198,10 @@
   "3 kanca başlık üret": "Generate 3 hook titles",
   "Kısa giriş bağlamı": "Short intro context",
   "Bu kısa olgusal metin yayın açıklamasına bağlam sağlar; videoya büyük yazı olarak basılmaz.": "This short factual text provides context for the post description; it is not burned into the video as large text.",
-  "Outro ayarları": "Outro settings"
+  "Outro ayarları": "Outro settings",
+  "kanal arama terimi": "owned-channel search terms",
+  "kanal arama terimi bulunamadı": "no owned-channel search terms available",
+  "günlük rapor arşivlendi": "daily reports archived",
+  "Reporting API ilk günlük raporu bekliyor": "waiting for the first daily Reporting API report",
+  "Reporting API erişilemedi": "Reporting API unavailable"
 }
