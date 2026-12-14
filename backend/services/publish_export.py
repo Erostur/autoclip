@@ -345,11 +345,42 @@ def export_clip(req: ExportRequest) -> Dict[str, Any]:
         duration = float(clip['duration_sec'])
         if spec.get('max_sec') and duration > spec['max_sec']:
             raise ValueError(f"成片超过 {req.preset} 的 {spec['max_sec']} 秒限制，请回编辑器调整后重新导出")
+        if req.brand_outro and not clip.get('brand_outro'):
+            from backend.services.output_branding import append_outro, load_settings
+            if load_settings().enabled:
+                from backend.core.path_utils import get_project_directory
+                out_dir = get_project_directory(req.project_id) / "output" / "exports"
+                out_dir.mkdir(parents=True, exist_ok=True)
+                safe_id = re.sub(r"[^A-Za-z0-9_-]", "_", str(req.clip_id))[:80]
+                out_path = out_dir / f"{safe_id}_{req.preset}_autoclip-outro-v1.mp4"
+                valid_cached = False
+                if out_path.is_file() and out_path.stat().st_size > 0:
+                    cached_info = _probe(out_path)
+                    valid_cached = float(cached_info.get('duration') or 0) >= duration + 2.5
+                if not valid_cached:
+                    out_path.unlink(missing_ok=True)
+                    source_info = _probe(Path(clip['video_path']))
+                    append_outro(
+                        Path(clip['video_path']), out_path,
+                        width=int(source_info.get('width') or clip.get('width') or 0),
+                        height=int(source_info.get('height') or clip.get('height') or 0),
+                        enabled=True,
+                    )
+                final_info = _probe(out_path)
+                final_duration = float(final_info.get('duration') or 0)
+                if final_duration < duration + 2.5:
+                    raise RuntimeError('YouTube Shorts çıktısında zorunlu 3 saniyelik Outro doğrulanamadı')
+                return {'ok': True, 'path': str(out_path), 'cached': valid_cached, 'preset': 'studio',
+                        'clip_id': req.clip_id, 'title': clip['title'], 'duration_sec': final_duration,
+                        'studio_job_id': clip['studio_job_id'], 'revision': clip['revision'],
+                        'width': final_info.get('width'), 'height': final_info.get('height'),
+                        'warnings': [*clip['warnings'], 'Mevcut Studio çıktısına zorunlu kanal Outrosu eklendi ve MP4 doğrulandı']}
         return {'ok': True, 'path': clip['video_path'], 'cached': True, 'preset': 'studio',
                 'clip_id': req.clip_id, 'title': clip['title'], 'duration_sec': duration,
                 'studio_job_id': clip['studio_job_id'], 'revision': clip['revision'],
                 'width': clip['width'], 'height': clip['height'],
-                'warnings': [*clip['warnings'], '使用已导出的成片，保留原有画幅、文字和声音，不重复渲染']}
+                'warnings': [*clip['warnings'], 'Kanal Outrosu önceden eklenmiş Studio çıktısı kullanıldı'] if clip.get('brand_outro') else
+                            [*clip['warnings'], 'Otomatik Outro ayarı kapalı; mevcut Studio çıktısı kullanıldı']}
     video = Path(clip['video_path']) if studio else find_source_video(req.project_id)
     start = 0 if studio else to_seconds(clip["start_time"])
     end = float(clip['duration_sec']) if studio else to_seconds(clip["end_time"])
