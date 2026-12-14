@@ -2,7 +2,7 @@
 import pytest
 
 from backend.pipeline import clip_finder
-from backend.pipeline.quality import to_srt_time
+from backend.pipeline.quality import profile_for, select_clips, to_srt_time
 
 
 def _entries(minutes: float, row_sec: float = 5.0):
@@ -70,3 +70,22 @@ def test_a_bad_response_is_retried_with_the_reason_then_fails_for_fallback():
     with pytest.raises(clip_finder.ClipFinderError):
         clip_finder.find_clips(_entries(12), broken, threshold=0.7)
     assert len(sent) == 2 and 'previous_error' in sent[1]
+
+
+def test_shorts_keep_the_full_quality_approved_set_and_use_the_60_to_90_second_body_range():
+    profile = clip_finder.short_video_profile(profile_for(60 * 60))
+    assert profile.min_clip_sec == pytest.approx(57.2)
+    assert profile.target_clip_sec == (65.0, 82.0)
+    assert profile.max_clip_sec == pytest.approx(85.3)
+    assert profile.min_keep == 0
+    assert profile.max_clips is None
+
+    scored = [
+        {"id": str(i), "final_score": 0.9, "start_time": i * 90, "end_time": i * 90 + 70}
+        for i in range(20)
+    ]
+    selected, report = select_clips(scored, threshold=0.7, profile=profile)
+    assert len(selected) == 20
+    assert report["truncated"] == 0
+    assert report["fallback_selected"] == 0
+    assert report["max_clips"] is None
