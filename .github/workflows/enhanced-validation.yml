@@ -29,6 +29,8 @@ jobs:
           pytest -q
           backend/tests/test_output_branding.py
           backend/tests/test_youtube_subtitle_fallback.py
+          backend/tests/test_youtube_direct_publisher.py
+          backend/tests/test_clip_finder.py
           backend/tests/test_post_copy_identity_evidence.py
           backend/tests/test_studio_hooks.py
           backend/tests/test_shorts_packaging.py
