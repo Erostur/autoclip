@@ -337,7 +337,7 @@ def build_posts(title: str, lines: list[str], platforms: list[str], *, source: s
                 entities = _grounded_phrases(item.get('entities'), text, 10)
                 hashtags = _grounded_phrases(item.get('hashtags'), text, 8)
                 if platform == 'youtube_shorts':
-                    hashtags = list(dict.fromkeys([*hashtags, 'Shorts', 'YouTubeShorts']))[:8]
+                    hashtags = list(dict.fromkeys([*hashtags[:3], 'youtube', 'keşfet', 'short', 'viral', 'Shorts', 'YouTubeShorts']))[:8]
                 # Script-aware leakage guard driven by LanguageSpec.script:
                 # - Latin targets (e.g. 'en') reject non-Latin titles/descriptions/tags.
                 # - Non-Latin targets (ru/uk/zh/ja/ko/ar/fa/hi/th) reject pure-English titles
