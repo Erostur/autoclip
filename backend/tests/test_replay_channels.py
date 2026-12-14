@@ -98,7 +98,7 @@ def test_channel_to_project_and_reopen(client, source, platform, monkeypatch, na
     poll = url + '/connect/' + flow['id']
     if name == 'youtube':
         query = parse_qs(urlsplit(flow['url']).query)
-        assert query['scope'] == ['https://www.googleapis.com/auth/youtube.readonly']
+        assert query['scope'] == ['https://www.googleapis.com/auth/youtube.readonly https://www.googleapis.com/auth/yt-analytics.readonly']
         callback = query['redirect_uri'][0]
         assert requests.get(callback, params=dict(state='wrong', code='ignored'), timeout=3).status_code == 400
         assert client.post(poll).json()['pending']
