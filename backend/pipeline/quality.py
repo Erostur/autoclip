@@ -60,7 +60,7 @@ class DurationProfile:
     max_clip_sec: float       # 超过则按 cue 截断
     topics_hint: Tuple[int, int]          # 建议话题数（整条视频）
     min_keep: int             # 评分筛选后至少保留几条（有候选时）
-    max_clips: int            # 最多保留几条
+    max_clips: Optional[int] # 最多保留几条；None 表示不设数量上限
     snap_window_sec: float = 3.0   # 吸附到最近 cue 的搜索窗口
     merge_gap_sec: float = 5.0     # 太短且与相邻段间隔小于此则合并
     overlap_merge_ratio: float = 0.5  # 重叠超过较短者的这一比例 → 合并
@@ -642,7 +642,7 @@ def select_clips(scored: Sequence[Dict[str, Any]], threshold: float,
             chosen.append(c)
             fallback += 1
     truncated = 0
-    if len(chosen) > max_clips:
+    if max_clips is not None and len(chosen) > max_clips:
         truncated = len(chosen) - max_clips
         chosen = sorted(chosen, key=lambda c: float(c.get("final_score") or 0), reverse=True)[:max_clips]
 
