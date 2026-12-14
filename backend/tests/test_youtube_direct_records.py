@@ -12,6 +12,9 @@ def test_native_youtube_direct_record_is_visible_in_unified_history():
         "title": "Kısa video",
         "visibility": "private",
         "status": "completed",
+        "content_type": "shorts",
+        "aspect": "9:16",
+        "duration_sec": 72.5,
         "results": [{
             "platform": "youtube",
             "status": "completed",
@@ -22,6 +25,9 @@ def test_native_youtube_direct_record_is_visible_in_unified_history():
     assert record["channel"] == "youtube_direct"
     assert record["platforms"] == ["youtube"]
     assert record["status"] == "completed"
+    assert record["content_type"] == "shorts"
+    assert record["aspect"] == "9:16"
+    assert record["duration_sec"] == 72.5
     assert record["results"][0]["video_id"] == "video-123"
 
 
