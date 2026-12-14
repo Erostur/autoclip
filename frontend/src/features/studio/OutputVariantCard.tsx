@@ -96,7 +96,7 @@ export default function OutputVariantCard({ projectId, variant, draft, job, onRe
       </details>}
       {hasOutro && <p className="studio-output-hint">
         {t('Kanal Outro videosu eklendi')}{' · '}
-        <Link className="ac-link" to="/settings?section=outro">{t('设置')}</Link>
+        <Link className="ac-link" to="/settings?section=outro">{t('Outro ayarları')}</Link>
       </p>}
       {draft?.fallback_origin === 'local_quick_cut' && <p className="studio-output-hint">{t('快速保底成片 · 可编辑导出')}</p>}
       {variant.trimmed_to_sec && <p className="studio-output-hint">{t('平台上限 {{seconds}} 秒，已在句子结束处截断', { seconds: variant.trimmed_to_sec })}</p>}
