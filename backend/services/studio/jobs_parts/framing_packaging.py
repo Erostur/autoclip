@@ -4,6 +4,7 @@ import hashlib
 import json
 import logging
 import uuid
+from pathlib import Path
 
 from backend.core import llm_usage, project_cancellation
 from backend.core.sentry_setup import studio_error_code
