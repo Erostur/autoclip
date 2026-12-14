@@ -49,7 +49,9 @@ def test_studio_post_copy_receives_hook_intro_and_real_research_context():
         }
 
     research = {
-        "channel_analytics": {"available": True, "videos": [{"views": 1000}]},
+        "channel_analytics": {"available": True, "videos": [{"views": 1000}],
+                              "youtube_search_terms": {"available": True, "terms": [{"term": "Müge Anlı son bölüm"}]},
+                              "reporting_archive": {"available": True, "archived_reports": 8}},
         "competitor_research": {"available": True, "videos": [{"title": "Müge Anlı özel yayın", "top_comments": ["Ayrıntıları merak ettim."]}]},
     }
     posts = build_posts(
@@ -69,6 +71,9 @@ def test_studio_post_copy_receives_hook_intro_and_real_research_context():
     assert payloads[0]["research_context"]["competitor_research"]["available"] is True
     assert posts["youtube_shorts"]["search_queries"] == ["Müge Anlı Esra Erol"]
     assert posts["youtube_shorts"]["seo_research"]["competitor_video_count"] == 1
+    assert posts["youtube_shorts"]["seo_research"]["owned_search_term_count"] == 1
+    assert posts["youtube_shorts"]["seo_research"]["reporting_archive_available"] is True
+    assert posts["youtube_shorts"]["seo_research"]["daily_reports_archived"] == 8
 
 
 def test_collect_search_terms_uses_real_owned_channel_youtube_search_data(monkeypatch):
