@@ -283,9 +283,7 @@ def _tmp_cache(tmp_path):
     path = tmp_path / 'outro-cache'
     path.mkdir(parents=True, exist_ok=True)
     return path
-"""an outro whose duration cannot be probed is "not added" (validated body ships,
-append_outro returns False, warning shown, reason logged). #38: real media covers the
-1.8 s designed outro and the 1 s text-fallback outro. #37: outro cache lives in tmp_path."""
+"""An unprobeable Outro is skipped safely; the built-in channel Outro is 3 seconds."""
 
 WARNING = '品牌片尾未能添加，已保留成片'
 
@@ -373,12 +371,14 @@ def test_append_outro_without_valid_duration_never_returns_true(isolated, monkey
     assert out.read_bytes() == expected
 
 
-@pytest.mark.parametrize('designed,expected', [(True, 1.8), (False, 1.0)])
+@pytest.mark.parametrize('designed,expected', [(True, 3.0), (False, 1.0)])
 def test_real_media_outro_duration_designed_and_text_fallback(isolated, monkeypatch, designed, expected):
     if not designed:
         empty = isolated / 'no-assets'
         empty.mkdir()
         monkeypatch.setattr(output_branding, 'OUTRO_DIR', empty)
+        from backend.services import default_channel_branding
+        monkeypatch.setattr(default_channel_branding, 'ensure_default_branding_assets', lambda: (_ for _ in ()).throw(RuntimeError('asset generation disabled')))
     body = _clip(isolated / 'body.mp4', 2, audio=True)
     out = isolated / 'out.mp4'
     report = {}
