@@ -56,6 +56,15 @@ def workspace(project_id: str, db: Session = Depends(get_db)):
     }
 
 
+@router.get("/{project_id}/session-report")
+def get_session_report(project_id: str, db: Session = Depends(get_db)):
+    s = _studio()
+    s.project_or_404(project_id, db)
+    from backend.services.session_report import build_session_report
+
+    return s.call(build_session_report, project_id)
+
+
 @router.get("/{project_id}/source-preview")
 def source_preview_status(project_id: str, db: Session = Depends(get_db)):
     s = _studio()
