@@ -134,11 +134,27 @@ def _collect_video_analytics() -> dict[str, Any]:
         "metrics": "views,estimatedMinutesWatched,averageViewDuration,averageViewPercentage,likes,comments,shares,subscribersGained,subscribersLost",
         "dimensions": "video", "sort": "-views", "maxResults": 50 if uploaded_ids else 20,
     }
+    analytics_source = "channel_top_videos_fallback" if not uploaded_ids else "autoclip_uploaded_shorts"
     if uploaded_ids:
         query["filters"] = f"video=={','.join(uploaded_ids)}"
-    payload = _yt_get(ANALYTICS, query)
+    try:
+        payload = _yt_get(ANALYTICS, query)
+    except Exception:
+        if not uploaded_ids:
+            raise
+        query.pop("filters", None)
+        query["maxResults"] = 20
+        payload = _yt_get(ANALYTICS, query)
+        analytics_source = "channel_top_videos_fallback_api_error"
     headers = [item.get("name") for item in payload.get("columnHeaders", [])]
     rows = [dict(zip(headers, row)) for row in payload.get("rows", [])]
+    if uploaded_ids and not rows:
+        query.pop("filters", None)
+        query["maxResults"] = 20
+        payload = _yt_get(ANALYTICS, query)
+        headers = [item.get("name") for item in payload.get("columnHeaders", [])]
+        rows = [dict(zip(headers, row)) for row in payload.get("rows", [])]
+        analytics_source = "channel_top_videos_fallback_no_uploaded_metrics"
     ids = [str(row.get("video") or "") for row in rows if row.get("video")]
     if ids:
         try:
@@ -160,7 +176,7 @@ def _collect_video_analytics() -> dict[str, Any]:
             pass
     search_terms = _collect_search_terms(ids, start, end) if ids else {"available": False, "reason": "no_video_ids", "terms": []}
     return {"available": True, "start_date": start.isoformat(), "end_date": end.isoformat(),
-            "source": "autoclip_uploaded_shorts" if uploaded_ids else "channel_top_videos_fallback",
+            "source": analytics_source,
             "requested_uploaded_video_ids": uploaded_ids,
             "matched_uploaded_video_ids": [video_id for video_id in ids if video_id in uploaded_ids],
             "videos": rows[:50] if uploaded_ids else rows[:15], "youtube_search_terms": search_terms}
