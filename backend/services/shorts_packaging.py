@@ -372,6 +372,17 @@ def enrich_selected_clips(clips: list[dict[str, Any]], verified_clips: list[Any]
             "payoff_quote": getattr(clip, "payoff_quote", ""),
             "transcript": _clip_transcript(clip, doc),
         })
+    if not inputs:
+        report = {"applied": False, "reason": "no_verified_clips", "llm_calls": 0,
+                  "channel_analytics_available": analytics.get("available", False),
+                  "competitor_research_available": competitors.get("available", False), "clips_enriched": 0}
+        if metadata_dir is not None:
+            Path(metadata_dir).mkdir(parents=True, exist_ok=True)
+            (Path(metadata_dir) / "growth_packaging_report.json").write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
+            (Path(metadata_dir) / "competitor_research.json").write_text(json.dumps(competitors, ensure_ascii=False, indent=2), encoding="utf-8")
+            (Path(metadata_dir) / "video_audience_context.json").write_text(json.dumps(analytics, ensure_ascii=False, indent=2), encoding="utf-8")
+        return report
+
     prompt = (
         "You are a Turkish YouTube Shorts growth editor. Use the supplied transcript as the factual source. "
         "Use channel Analytics, actual first-party YouTube search terms, and competitor/recent public-video evidence only when clearly relevant to THIS clip. "
@@ -397,7 +408,7 @@ def enrich_selected_clips(clips: list[dict[str, Any]], verified_clips: list[Any]
         result_rows = response.get("clips") if isinstance(response.get("clips"), list) else []
     except Exception as error:
         report = {
-            "applied": False, "reason": type(error).__name__, "channel_analytics_available": analytics.get("available", False),
+            "applied": False, "reason": type(error).__name__, "llm_calls": 1, "channel_analytics_available": analytics.get("available", False),
             "competitor_research_available": competitors.get("available", False), "clips_enriched": 0,
         }
         if metadata_dir is not None:
@@ -468,7 +479,7 @@ def enrich_selected_clips(clips: list[dict[str, Any]], verified_clips: list[Any]
         enriched += 1
 
     report = {
-        "applied": enriched > 0, "clips_enriched": enriched,
+        "applied": enriched > 0, "clips_enriched": enriched, "llm_calls": 1,
         "channel_analytics_available": analytics.get("available", False),
         "competitor_research_available": competitors.get("available", False),
         "competitor_video_count": len(competitors.get("videos") or []),
