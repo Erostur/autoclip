@@ -8,7 +8,7 @@ def test_gemini_speaker_timeline_drives_crop_and_uncertain_intervals_fit(monkeyp
         "available": True,
         "verified": True,
         "model": "gemini-3.0-flash",
-        "trusted_coverage": 0.75,
+        "trusted_coverage": 0.90,
         "segments": [
             {"start_sec": 0, "end_sec": 2, "position": "left", "confidence": 0.93},
             {"start_sec": 2, "end_sec": 3, "position": "unknown", "confidence": 0.41},
@@ -53,7 +53,7 @@ def test_gemini_speaker_low_confidence_uses_full_frame_fallback(monkeypatch):
 def test_gemini_speaker_timeline_is_cached_across_output_windows(monkeypatch):
     calls = []
     timeline = {
-        "available": True, "verified": True, "trusted_coverage": 0.8,
+        "available": True, "verified": True, "trusted_coverage": 0.90,
         "segments": [{"start_sec": 0, "end_sec": 4, "position": "center", "confidence": 0.9}],
     }
     monkeypatch.setattr(
@@ -82,3 +82,49 @@ def test_gemini_speaker_preview_preserves_job_cancellation(monkeypatch):
         __import__("backend.services.clipsmith_speaker", fromlist=["analyze"]).analyze(
             Path("input.mp4"), 0.0, 5.0,
         )
+
+
+
+def test_post_render_speaker_center_verification_requires_centered_trusted_speech(monkeypatch):
+    from backend.services import clipsmith_speaker
+
+    monkeypatch.setattr(
+        clipsmith_speaker,
+        "analyze",
+        lambda *_args: {
+            "available": True,
+            "verified": True,
+            "trusted_coverage": 0.91,
+            "model": "gemini-3-flash",
+            "segments": [
+                {"start_sec": 0.0, "end_sec": 4.5, "position": "center", "confidence": 0.95},
+                {"start_sec": 4.5, "end_sec": 5.0, "position": "left", "confidence": 0.91},
+            ],
+        },
+    )
+    report = clipsmith_speaker.verify_rendered_center(Path("rendered.mp4"), 5.0)
+    assert report["available"] is True
+    assert report["verified"] is True
+    assert report["centered_speech_share"] >= 0.82
+
+
+def test_post_render_speaker_center_verification_rejects_off_center_speech(monkeypatch):
+    from backend.services import clipsmith_speaker
+
+    monkeypatch.setattr(
+        clipsmith_speaker,
+        "analyze",
+        lambda *_args: {
+            "available": True,
+            "verified": True,
+            "trusted_coverage": 0.91,
+            "segments": [
+                {"start_sec": 0.0, "end_sec": 1.0, "position": "center", "confidence": 0.95},
+                {"start_sec": 1.0, "end_sec": 5.0, "position": "right", "confidence": 0.91},
+            ],
+        },
+    )
+    report = clipsmith_speaker.verify_rendered_center(Path("rendered.mp4"), 5.0)
+    assert report["available"] is True
+    assert report["verified"] is False
+    assert report["centered_speech_share"] < 0.82

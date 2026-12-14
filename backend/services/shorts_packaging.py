@@ -381,10 +381,99 @@ def _competitor_research(clips: list[dict[str, Any]]) -> dict[str, Any]:
             "search_volume": "not_available_not_inferred"}
 
 
+def _selection_analytics_cache_path(metadata_dir: Path | None) -> Path:
+    if metadata_dir is not None:
+        base = Path(metadata_dir)
+    else:
+        from backend.core.path_utils import get_data_directory
+        base = get_data_directory()
+    base.mkdir(parents=True, exist_ok=True)
+    return base / "youtube-selection-analytics.json"
+
+
+def _cached_video_analytics(metadata_dir: Path | None = None) -> dict[str, Any]:
+    """Reuse a recent first-party Analytics snapshot across selection and packaging."""
+    cache_path = _selection_analytics_cache_path(metadata_dir)
+    now = time.time()
+    try:
+        cached = json.loads(cache_path.read_text(encoding="utf-8"))
+        cached_at = float(cached.get("cached_at") or 0)
+        payload = cached.get("analytics")
+        if isinstance(payload, dict) and payload.get("available") and 0 <= now - cached_at < 6 * 60 * 60:
+            return payload
+    except (OSError, ValueError, TypeError):
+        pass
+
+    payload = _collect_video_analytics()
+    if payload.get("available"):
+        temporary = cache_path.with_suffix(".json.part")
+        try:
+            temporary.write_text(
+                json.dumps({"cached_at": now, "analytics": payload}, ensure_ascii=False),
+                encoding="utf-8",
+            )
+            temporary.replace(cache_path)
+        except OSError:
+            try:
+                temporary.unlink(missing_ok=True)
+            except OSError:
+                pass
+    return payload
+
+
+def collect_selection_performance_context(metadata_dir: Path | None = None) -> dict[str, Any]:
+    """Return a compact, privacy-safe channel-performance signal for Gemini clip ranking."""
+    try:
+        analytics = _cached_video_analytics(metadata_dir)
+    except Exception as error:
+        return {"available": False, "reason": type(error).__name__}
+    if not analytics.get("available"):
+        return {"available": False, "reason": analytics.get("reason", "analytics_unavailable")}
+
+    videos = [row for row in (analytics.get("videos") or []) if isinstance(row, dict) and row.get("video_title")]
+
+    def number(row: dict[str, Any], key: str) -> float:
+        try:
+            return float(row.get(key) or 0)
+        except (TypeError, ValueError):
+            return 0.0
+
+    def compact(row: dict[str, Any]) -> dict[str, Any]:
+        return {
+            "title": str(row.get("video_title") or "")[:180],
+            "views": int(max(0, number(row, "views"))),
+            "average_view_percentage": round(number(row, "averageViewPercentage"), 2),
+            "average_view_duration_seconds": round(number(row, "averageViewDuration"), 2),
+            "likes": int(max(0, number(row, "likes"))),
+            "subscribers_gained": int(max(0, number(row, "subscribersGained"))),
+        }
+
+    top_by_retention = sorted(
+        videos,
+        key=lambda row: (number(row, "averageViewPercentage"), number(row, "views")),
+        reverse=True,
+    )[:5]
+    top_by_views = sorted(videos, key=lambda row: number(row, "views"), reverse=True)[:5]
+    search_terms = (analytics.get("youtube_search_terms") or {}).get("terms") or []
+    return {
+        "available": True,
+        "window": {"start": analytics.get("start_date"), "end": analytics.get("end_date")},
+        "source": analytics.get("source", "youtube_analytics"),
+        "top_by_retention": [compact(row) for row in top_by_retention],
+        "top_by_views": [compact(row) for row in top_by_views],
+        "youtube_search_terms": [
+            {"term": str(row.get("term") or "")[:120], "views": int(max(0, number(row, "views")))}
+            for row in search_terms[:8]
+            if isinstance(row, dict) and row.get("term")
+        ],
+        "ranking_rule": "Retention and average view duration are secondary ranking signals; preserve transcript truth and editorial quality.",
+    }
+
+
 def collect_channel_analytics(metadata_dir: Path | None = None) -> dict[str, Any]:
     """Fetch first-party Analytics, actual YouTube search terms and daily bulk archives."""
     try:
-        analytics = _collect_video_analytics()
+        analytics = _cached_video_analytics(metadata_dir)
     except Exception as error:
         analytics = {"available": False, "reason": type(error).__name__, "youtube_search_terms": {"available": False, "terms": []}}
     try:

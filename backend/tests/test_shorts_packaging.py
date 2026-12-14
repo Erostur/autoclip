@@ -159,3 +159,34 @@ def test_selected_clip_seo_prompt_receives_search_terms_and_reporting_archive(tm
     assert payloads[0]["channel_youtube_search_terms"]["terms"][0]["term"] == "Müge Anlı son bölüm"
     assert payloads[0]["daily_reporting_archive"]["archived_reports"] == 8
     assert {"youtube", "keşfet", "short", "viral"}.issubset(set(clips[0]["seo_package"]["hashtags"]))
+
+
+
+def test_selection_performance_context_is_cached_and_ranked_by_retention(tmp_path, monkeypatch):
+    from backend.services import shorts_packaging as packaging
+
+    calls = []
+    payload = {
+        "available": True,
+        "start_date": "2026-11-01",
+        "end_date": "2026-11-28",
+        "source": "autoclip_uploaded_shorts",
+        "videos": [
+            {"video_title": "High retention", "views": 120, "averageViewPercentage": 88.5,
+             "averageViewDuration": 54, "likes": 12, "subscribersGained": 2},
+            {"video_title": "High views", "views": 900, "averageViewPercentage": 41.0,
+             "averageViewDuration": 21, "likes": 30, "subscribersGained": 1},
+        ],
+        "youtube_search_terms": {"available": True, "terms": [{"term": "Müge Anlı son bölüm", "views": 17}]},
+    }
+    monkeypatch.setattr(packaging, "_collect_video_analytics", lambda: calls.append(1) or payload)
+
+    first = packaging.collect_selection_performance_context(tmp_path)
+    second = packaging.collect_selection_performance_context(tmp_path)
+
+    assert first["available"] is True
+    assert first["top_by_retention"][0]["title"] == "High retention"
+    assert first["top_by_views"][0]["title"] == "High views"
+    assert first["youtube_search_terms"][0]["term"] == "Müge Anlı son bölüm"
+    assert second == first
+    assert calls == [1]

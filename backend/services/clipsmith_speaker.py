@@ -155,7 +155,7 @@ def analyze(video: Path, start: float, end: float, workdir: Path | None = None) 
             "end_sec": round(float(end), 3),
             "segments": rows,
             "trusted_coverage": round(coverage, 3),
-            "verified": coverage >= 0.60,
+            "verified": coverage >= 0.82,
             "confidence_threshold": 0.82,
             "analysis_seconds": round(time.perf_counter() - started, 3),
         }
@@ -169,3 +169,65 @@ def analyze(video: Path, start: float, end: float, workdir: Path | None = None) 
             "reason": f"{type(error).__name__}: {str(error)[:240]}",
             "analysis_seconds": round(time.perf_counter() - started, 3),
         }
+
+
+
+def verify_rendered_center(video: Path, duration: float) -> dict:
+    """Re-analyze the rendered clip and verify the audible speaker remains centered."""
+    if float(duration) <= 0:
+        return {"available": False, "verified": False, "reason": "invalid_duration"}
+    result = analyze(Path(video), 0.0, float(duration))
+    if not result.get("available"):
+        return {
+            "available": False,
+            "verified": False,
+            "reason": result.get("reason", "post_render_analysis_unavailable"),
+            "analysis_seconds": result.get("analysis_seconds"),
+        }
+
+    segments = result.get("segments") or []
+
+    def union_seconds(rows: list[dict]) -> float:
+        intervals = sorted(
+            (
+                (max(0.0, float(row.get("start_sec") or 0)), min(float(duration), float(row.get("end_sec") or 0)))
+                for row in rows
+            ),
+            key=lambda item: (item[0], item[1]),
+        )
+        total = 0.0
+        left = right = None
+        for start, end in intervals:
+            if end <= start:
+                continue
+            if left is None:
+                left, right = start, end
+            elif start <= right:
+                right = max(right, end)
+            else:
+                total += right - left
+                left, right = start, end
+        if left is not None:
+            total += right - left
+        return total
+
+    trusted = [
+        row for row in segments
+        if float(row.get("confidence") or 0) >= 0.82 and row.get("position") != "unknown"
+    ]
+    centered = [row for row in trusted if row.get("position") == "center"]
+    trusted_seconds = union_seconds(trusted)
+    centered_seconds = union_seconds(centered)
+    center_share = centered_seconds / trusted_seconds if trusted_seconds > 0 else 0.0
+    trusted_coverage = float(result.get("trusted_coverage") or 0)
+    verified = trusted_coverage >= 0.82 and center_share >= 0.82
+    return {
+        "available": True,
+        "verified": verified,
+        "trusted_coverage": round(trusted_coverage, 3),
+        "centered_speech_share": round(center_share, 3),
+        "trusted_speech_seconds": round(trusted_seconds, 3),
+        "centered_speech_seconds": round(centered_seconds, 3),
+        "analysis_seconds": result.get("analysis_seconds"),
+        "model": result.get("model"),
+    }

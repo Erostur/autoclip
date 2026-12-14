@@ -586,6 +586,13 @@ def discover_narrative_candidates(
     if not doc.rows:
         raise ClipFinderError("字幕为空")
 
+    selection_performance: dict[str, Any] = {"available": False}
+    try:
+        from backend.services.shorts_packaging import collect_selection_performance_context
+        selection_performance = collect_selection_performance_context(metadata_dir)
+    except Exception as error:
+        logger.info("Channel performance context unavailable for candidate ranking: %s", type(error).__name__)
+
     t0 = time.monotonic()
     total = max(doc.total_sec, doc.rows[-1].end - doc.rows[0].start, 1.0)
     adapt_clip_job_for_duration(total)
@@ -649,8 +656,20 @@ def discover_narrative_candidates(
             platform_min_sec=platform_min_sec,
             platform_min_label=platform_min_label,
         )
+        performance_note = (
+            "\\n\\nCHANNEL PERFORMANCE CONTEXT: The payload may contain channel_performance_context. "
+            "Use historical retention, average view duration, successful video topics and YouTube search terms "
+            "only as a secondary ranking signal and tie-breaker. Never distort the source transcript, invent "
+            "performance causes, or rank a weak/incomplete clip above a self-contained high-quality story."
+            if selection_performance.get("available") else ""
+        )
+        if performance_note:
+            full_prompt += performance_note
+            compact_prompt += performance_note
         active_prompt = compact_prompt if prefer_compact_first else full_prompt
         payload: dict[str, Any] = {"rows": format_discourse_rows(doc, first, last + 1)}
+        if selection_performance.get("available"):
+            payload["channel_performance_context"] = selection_performance
         cache_generation = shard_cache.generation(metadata_dir) if metadata_dir is not None else None
         logical_key = shard_cache.make_key(
             engine='editorial_v2_discovery',
