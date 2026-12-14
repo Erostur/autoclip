@@ -319,7 +319,7 @@ def is_chat_model(name: str, provider: str = "", official: bool = True) -> bool:
     if provider == "openai" and official:
         return lowered.startswith(_OPENAI_CHAT_PREFIXES)
     if provider == "gemini":
-        return "gemini" in lowered
+        return "gemini" in lowered and not lowered.startswith("gemini-2.5-")
     return True
 
 
@@ -404,7 +404,7 @@ def _extract_gemini_model_ids(payload: dict) -> List[str]:
         name = str(item.get("name") or "")
         if name.startswith("models/"):
             name = name[len("models/"):]
-        if name:
+        if name and not name.lower().startswith("gemini-2.5-"):
             names.append(name)
     return names
 
