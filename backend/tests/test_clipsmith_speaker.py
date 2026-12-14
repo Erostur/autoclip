@@ -1,6 +1,5 @@
 from pathlib import Path
 
-from backend.services.clipsmith_speaker import SpeakerSegment, SpeakerTimeline
 from backend.services.studio.jobs_parts import framing_packaging
 
 
