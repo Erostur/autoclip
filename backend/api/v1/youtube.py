@@ -316,28 +316,18 @@ async def process_youtube_download_task(
                 subtitle_path = None
 
         if not subtitle_path:
-            # Whisper is used only when YouTube does not expose usable captions.
+            # This build is API-first: never silently start a local Whisper model.
+            # Keep the source video usable and report that captions were unavailable.
             await update_project_download_progress(
-                project_id, 72.0, "YouTube altyazısı bulunamadı; Whisper yedeği hazırlanıyor..."
+                project_id, 74.0,
+                "YouTube altyazısı bulunamadı; altyazısız proje hazırlanıyor..."
             )
-            try:
-                from ...utils.speech_recognizer import (
-                    SpeechRecognitionError,
-                    generate_subtitle_for_video,
-                )
-
-                subtitle_path = str(
-                    generate_subtitle_for_video(
-                        Path(video_path), language="auto", model=None
-                    )
-                )
-                await update_project_download_progress(
-                    project_id, 90.0, "Yedek altyazı hazır; proje hazırlanıyor..."
-                )
-            except SpeechRecognitionError as exc:
-                subtitle_error = str(exc)
-            except Exception:
-                subtitle_path, subtitle_error = None, _WHISPER_FALLBACK_ERR
+            subtitle_error = (
+                "YouTube bu video için indirilebilir altyazı sunmadı. "
+                "Yerel Whisper otomatik başlatılmadı. Altyazı gerekiyorsa "
+                "YouTube altyazısını etkinleştirin veya desteklenen bir API "
+                "tabanlı konuşma tanıma hizmeti yapılandırın."
+            )
 
         await finalize_downloaded_project(
             project_id=project_id,
