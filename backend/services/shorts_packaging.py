@@ -6,7 +6,6 @@ No search volume or trend claim is fabricated.
 """
 from __future__ import annotations
 
-import csv
 import json
 import re
 import time
@@ -120,15 +119,14 @@ def _collect_search_terms(video_ids: list[str], start: date, end: date) -> dict[
     try:
         payload = _yt_get(ANALYTICS, {
             "ids": "channel==MINE", "startDate": start.isoformat(), "endDate": end.isoformat(),
-            "dimensions": "video,insightTrafficSourceDetail", "metrics": "views",
+            "dimensions": "insightTrafficSourceDetail", "metrics": "views",
             "filters": f"video=={','.join(video_ids[:50])};insightTrafficSourceType==YT_SEARCH",
             "sort": "-views", "maxResults": 100,
         })
         headers = [item.get("name") for item in payload.get("columnHeaders", [])]
         rows = [dict(zip(headers, row)) for row in payload.get("rows", [])]
         terms = [
-            {"video_id": str(row.get("video") or ""), "term": _clean(row.get("insightTrafficSourceDetail")),
-             "views": int(row.get("views") or 0)}
+            {"term": _clean(row.get("insightTrafficSourceDetail")), "views": int(row.get("views") or 0)}
             for row in rows if _clean(row.get("insightTrafficSourceDetail")) and int(row.get("views") or 0) > 0
         ]
         return {"available": True, "terms": terms[:100], "source": "owned_channel_youtube_search_analytics"}
@@ -313,7 +311,7 @@ def _competitor_research(clips: list[dict[str, Any]]) -> dict[str, Any]:
 def collect_channel_analytics(metadata_dir: Path | None = None) -> dict[str, Any]:
     """Fetch first-party Analytics, actual YouTube search terms and daily bulk archives."""
     try:
-        analytics = collect_channel_analytics(metadata_dir)
+        analytics = _collect_video_analytics()
     except Exception as error:
         analytics = {"available": False, "reason": type(error).__name__, "youtube_search_terms": {"available": False, "terms": []}}
     try:
@@ -353,9 +351,9 @@ def enrich_selected_clips(clips: list[dict[str, Any]], verified_clips: list[Any]
     analytics: dict[str, Any] = {"available": False, "reason": "not_connected"}
     competitors: dict[str, Any] = {"available": False, "reason": "not_connected", "videos": []}
     try:
-        analytics = _collect_video_analytics()
+        analytics = collect_channel_analytics(metadata_dir)
     except Exception as error:
-        analytics = {"available": False, "reason": type(error).__name__}
+        analytics = {"available": False, "reason": type(error).__name__, "youtube_search_terms": {"available": False, "terms": []}}
     try:
         competitors = _competitor_research(clips)
     except Exception as error:
