@@ -147,6 +147,8 @@ def analyze(video: Path, start: float, end: float, workdir: Path | None = None) 
         return {
             "available": True,
             "model": model,
+            "start_sec": round(float(start), 3),
+            "end_sec": round(float(end), 3),
             "segments": rows,
             "trusted_coverage": round(coverage, 3),
             "verified": coverage >= 0.60,
