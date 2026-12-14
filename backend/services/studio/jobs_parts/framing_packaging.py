@@ -137,7 +137,7 @@ def _local_speaker_framing(value, video, *, window, wait_sec, scans, cues):
     if gemini_status == 'speaker':
         return gemini_scenes, 'speaker'
     if gemini_status == 'uncertain':
-        return None, 'full_frame_speaker_uncertain'
+        return None, 'full_frame'
 
     deadline = _j.monotonic() + wait_sec
     while not framing.is_installed() and framing.get_status().get('status') == 'installing' and _j.monotonic() < deadline:
