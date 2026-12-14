@@ -43,8 +43,12 @@ def test_session_report_aggregates_project_evidence_and_publish_results(tmp_path
                              "status": "completed", "render_job_id": "job-1"}],
     })
     monkeypatch.setattr(publish_records, "list_global_records", lambda **_kwargs: [
-        {"status": "completed", "platforms": ["youtube"]}
+        {"record_id": "yd_0123456789abcdef", "status": "completed", "platforms": ["youtube"]}
     ])
+    monkeypatch.setattr(
+        "backend.services.youtube_direct_publisher.list_jobs",
+        lambda **_kwargs: [{"job_id": "yd_0123456789abcdef", "status": "completed"}],
+    )
 
     report = session_report.build_session_report("project-1")
     assert report["summary"]["candidate_count"] == 12
