@@ -32,6 +32,7 @@ jobs:
           backend/tests/test_youtube_direct_publisher.py
           backend/tests/test_clip_finder.py
           backend/tests/test_session_report.py
+          backend/tests/test_clipsmith_speaker.py
           backend/tests/test_post_copy_identity_evidence.py
           backend/tests/test_studio_hooks.py
           backend/tests/test_shorts_packaging.py
