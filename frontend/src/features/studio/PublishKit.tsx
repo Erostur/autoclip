@@ -32,6 +32,14 @@ export default function PublishKit({ projectId, variant, job, post, onPostChange
   const [saving, setSaving] = useState(false)
   const [packing, setPacking] = useState(false)
   const [launching, setLaunching] = useState(false)
+  const [youtubeStatus, setYoutubeStatus] = useState<{ connected: boolean; upload_scope: boolean; needs_reconnect_for_upload: boolean } | null>(null)
+  const [youtubeCategories, setYoutubeCategories] = useState<{ id: string; title: string }[]>([])
+  const [youtubeCategoryId, setYoutubeCategoryId] = useState('')
+  const [youtubePrivacy, setYoutubePrivacy] = useState<'public' | 'unlisted' | 'private'>('private')
+  const [youtubeUploading, setYoutubeUploading] = useState(false)
+  const [youtubeProgress, setYoutubeProgress] = useState<number | null>(null)
+  const [youtubeUploadError, setYoutubeUploadError] = useState('')
+  const [youtubeUploadUrl, setYoutubeUploadUrl] = useState('')
   const uiLocale = i18n?.language
   const outputLanguages = useOutputLanguages(uiLocale)
   const [copyLanguage, setCopyLanguage] = useState<string>(() => variant?.language || post.language || outputLanguages[0]?.code || 'en')
@@ -43,6 +51,24 @@ export default function PublishKit({ projectId, variant, job, post, onPostChange
   useEffect(() => () => {
     if (copiedTimerRef.current !== null) window.clearTimeout(copiedTimerRef.current)
   }, [])
+  useEffect(() => {
+    if (variant?.status !== 'completed' || !variant.render_job_id) return
+    let cancelled = false
+    void (async () => {
+      try {
+        const status = await studioApi.youtubeDirectStatus()
+        if (cancelled) return
+        setYoutubeStatus(status)
+        if (status.connected) {
+          const response = await studioApi.youtubeDirectCategories('TR')
+          if (!cancelled) setYoutubeCategories(response.categories || [])
+        }
+      } catch {
+        if (!cancelled) setYoutubeStatus({ connected: false, upload_scope: false, needs_reconnect_for_upload: false })
+      }
+    })()
+    return () => { cancelled = true }
+  }, [variant?.status, variant?.render_job_id])
   const combined = useFlag('publish_pack_v2') === 'combined' && !!variant
   const jobId = job.job_id
   const coverUrl = variant ? studioApi.variantCover(projectId, variant.id, coverStamp) : undefined
@@ -140,6 +166,47 @@ export default function PublishKit({ projectId, variant, job, post, onPostChange
     event.preventDefault()
     try { await observeStudioDownload(() => saveLocalFile(kitPath), projectId, jobId, props); acToast.success({ key: 'publish-kit-export', content: t('发布包已保存到下载文件夹') }) } catch { acToast.error({ key: 'publish-kit-export', content: t('下载失败，请稍后重试') }) }
   }
+  const uploadDirectToYouTube = async () => {
+    if (!variant?.render_job_id || !youtubeCategoryId || youtubeUploading) return
+    setYoutubeUploading(true)
+    setYoutubeProgress(0)
+    setYoutubeUploadError('')
+    setYoutubeUploadUrl('')
+    try {
+      const started = await studioApi.startYouTubeDirectPublish(projectId, `studio-${variant.render_job_id}`, {
+        title: post.title,
+        description: post.description,
+        tags: post.tags,
+        category_id: youtubeCategoryId,
+        privacy: youtubePrivacy,
+        subtitles: true,
+        title_card: true,
+      })
+      for (let attempt = 0; attempt < 900; attempt += 1) {
+        await new Promise(resolve => window.setTimeout(resolve, 1500))
+        const state = await studioApi.youtubeDirectPublishJob(started.job_id)
+        setYoutubeProgress(Math.max(0, Math.min(100, Number(state.progress) || 0)))
+        if (state.status === 'completed' && state.result?.url) {
+          setYoutubeUploadUrl(state.result.url)
+          acToast.success({ key: 'youtube-direct-upload', content: t('YouTube videosu başarıyla yüklendi.') })
+          return
+        }
+        if (state.status === 'failed') {
+          throw new Error(state.error || t('YouTube yüklemesi başarısız oldu.'))
+        }
+      }
+      throw new Error(t('Yükleme durumu zaman aşımına uğradı; görev arka planda devam ediyor olabilir.'))
+    } catch (error) {
+      const detail = (error as { response?: { data?: { detail?: string } }; message?: string })?.response?.data?.detail
+        || (error as { message?: string })?.message
+        || t('YouTube yüklemesi başarısız oldu.')
+      setYoutubeUploadError(String(detail))
+      acToast.error({ key: 'youtube-direct-upload', content: String(detail) })
+    } finally {
+      setYoutubeUploading(false)
+    }
+  }
+
   const launchCreator = async () => {
     if (!variant?.render_job_id || !launcherUrl || launching) return
     const renderJobId = variant.render_job_id
@@ -246,6 +313,48 @@ export default function PublishKit({ projectId, variant, job, post, onPostChange
           </Btn>
         </div>
       )}
+    {variant?.status === 'completed' && variant.render_job_id && (
+      <section className="studio-publish-section" style={{ width: '100%' }}>
+        <h2>{t('YouTube doğrudan yükleme')}</h2>
+        {!youtubeStatus?.connected ? (
+          <p className="studio-muted">{t('YouTube kanal bağlantısı bulunamadı. Ayarlar bölümünden kanalınızı bağlayın.')}</p>
+        ) : youtubeStatus.needs_reconnect_for_upload ? (
+          <p className="studio-muted">{t('Doğrudan yükleme izni eksik. Ayarlar bölümünden YouTube hesabınızı yeniden bağlayıp video yükleme iznini onaylayın.')}</p>
+        ) : (
+          <>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+              <Select
+                aria-label={t('YouTube kategorisi')}
+                placeholder={t('Kategori seçin')}
+                value={youtubeCategoryId || undefined}
+                onChange={value => setYoutubeCategoryId(value)}
+                style={{ minWidth: 210 }}
+                options={youtubeCategories.map(item => ({ value: item.id, label: item.title }))}
+                disabled={youtubeUploading}
+              />
+              <Select
+                aria-label={t('Gizlilik')}
+                value={youtubePrivacy}
+                onChange={value => setYoutubePrivacy(value)}
+                style={{ minWidth: 140 }}
+                options={[
+                  { value: 'private', label: t('Gizli') },
+                  { value: 'unlisted', label: t('Liste dışı') },
+                  { value: 'public', label: t('Herkese açık') },
+                ]}
+                disabled={youtubeUploading}
+              />
+              <Btn size="sm" variant="cta" loading={youtubeUploading} disabled={!youtubeCategoryId || youtubeUploading} onClick={() => void uploadDirectToYouTube()}>
+                {t('YouTube’a doğrudan yükle')}
+              </Btn>
+            </div>
+            {youtubeUploading && <p className="studio-muted" role="status">{t('YouTube’a yükleniyor')}: {youtubeProgress ?? 0}%</p>}
+            {youtubeUploadError && <p className="studio-error" role="alert">{youtubeUploadError}</p>}
+            {youtubeUploadUrl && <p><a href={youtubeUploadUrl} target="_blank" rel="noreferrer">{t('Yüklenen YouTube videosunu aç')}</a></p>}
+          </>
+        )}
+      </section>
+    )}
     <div className="studio-post-actions">
       {launcherUrl && variant && (
         <Btn size="sm" variant="cta" loading={launching} onClick={() => void launchCreator()}>
