@@ -241,6 +241,7 @@ signal); every HTTP answer (even a 500) is seen. */
   sessionReport: (pid: string): Promise<{
     summary: { candidate_count: number; quality_approved_count: number; rendered_count: number; upload_count: number; upload_success_count: number; upload_failed_count: number };
     warnings: string[];
+    rendering?: { jobs?: { job_id: string; title: string; status: string; degraded_plain_render?: boolean; qa?: { checks?: { checker: string; outcome: string; bucket: string }[] } | null }[] };
   }> => api.get(`/studio/${encodeURIComponent(pid)}/session-report`),
   youtubeDirectStatus: (): Promise<{ connected: boolean; upload_scope: boolean; needs_reconnect_for_upload: boolean; channel_id?: string }> =>
     api.get('/publish/youtube-direct/status'),
