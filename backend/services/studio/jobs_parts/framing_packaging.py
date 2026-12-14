@@ -197,7 +197,14 @@ def _local_speaker_framing(value, video, *, window, wait_sec, scans, cues):
         scans[key] = detected
     result = framing.auto_frame(video, draft, int(info['width']), int(info['height']), window=window, scans=scans[key], cues=cues)
     tracks = {scene['id']: scene for scene in result['scenes']}
-    if not any(scene.get('faces') for scene in result['scenes']):
+    face_counts = [len(scene.get('faces') or []) for scene in result['scenes']]
+    if not any(face_counts):
+        return None, 'full_frame'
+    if any(count > 1 for count in face_counts):
+        # Without Gemini audio/video evidence, never guess which of several visible people is speaking.
+        logger.warning('Multiple visible faces without Gemini speaker evidence; using a wide frame.')
+        return None, 'full_frame'
+    if any(count == 0 for count in face_counts):
         return None, 'full_frame'
     scenes = [{**scene, 'crop_x': tracks[scene['id']]['crop_x'], 'crop_track': tracks[scene['id']]['crop_track'],
                'framing_source': 'auto', 'framing_adjusted': False} for scene in value['scenes']]
