@@ -6,10 +6,11 @@ No search volume or trend claim is fabricated.
 """
 from __future__ import annotations
 
+import csv
 import json
 import re
 import time
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse, parse_qs
@@ -18,6 +19,7 @@ import requests
 
 YT = "https://www.googleapis.com/youtube/v3/"
 ANALYTICS = "https://youtubeanalytics.googleapis.com/v2/reports"
+REPORTING = "https://youtubereporting.googleapis.com/v1/"
 _WORDS = re.compile(r"[^\W_]+", re.UNICODE)
 _PROPER = re.compile(r"(?<![\w])(?:[A-ZÇĞİÖŞÜ][a-zçğıöşü]+(?:['’][A-ZÇĞİÖŞÜa-zçğıöşü]+)?(?:\s+[A-ZÇĞİÖŞÜ][a-zçğıöşü]+){1,3})(?![\w])")
 _FILLERS = {"eee", "ee", "yani", "belki", "şey", "hani", "işte", "falan", "filan", "dedi", "diyor"}
@@ -106,7 +108,135 @@ def _collect_video_analytics() -> dict[str, Any]:
                 row["video_title"] = titles.get(str(row.get("video") or ""), "")
         except Exception:
             pass
-    return {"available": True, "start_date": start.isoformat(), "end_date": end.isoformat(), "videos": rows[:15]}
+    search_terms = _collect_search_terms(ids, start, end) if ids else {"available": False, "reason": "no_video_ids", "terms": []}
+    return {"available": True, "start_date": start.isoformat(), "end_date": end.isoformat(),
+            "videos": rows[:15], "youtube_search_terms": search_terms}
+
+
+def _collect_search_terms(video_ids: list[str], start: date, end: date) -> dict[str, Any]:
+    """Fetch real first-party YouTube search terms for recent channel videos (when disclosed)."""
+    if not video_ids:
+        return {"available": False, "reason": "no_video_ids", "terms": []}
+    try:
+        payload = _yt_get(ANALYTICS, {
+            "ids": "channel==MINE", "startDate": start.isoformat(), "endDate": end.isoformat(),
+            "dimensions": "video,insightTrafficSourceDetail", "metrics": "views",
+            "filters": f"video=={','.join(video_ids[:50])};insightTrafficSourceType==YT_SEARCH",
+            "sort": "-views", "maxResults": 100,
+        })
+        headers = [item.get("name") for item in payload.get("columnHeaders", [])]
+        rows = [dict(zip(headers, row)) for row in payload.get("rows", [])]
+        terms = [
+            {"video_id": str(row.get("video") or ""), "term": _clean(row.get("insightTrafficSourceDetail")),
+             "views": int(row.get("views") or 0)}
+            for row in rows if _clean(row.get("insightTrafficSourceDetail")) and int(row.get("views") or 0) > 0
+        ]
+        return {"available": True, "terms": terms[:100], "source": "owned_channel_youtube_search_analytics"}
+    except Exception as error:
+        return {"available": False, "reason": type(error).__name__, "terms": []}
+
+
+def _reporting_request(method: str, url: str, *, params: dict | None = None, body: dict | None = None):
+    account = _account()
+    if not account:
+        raise RuntimeError("youtube_channel_not_connected")
+    headers = {"Authorization": "Bearer " + str(account["access"])}
+    response = requests.request(method, url, params=params, json=body, headers=headers, timeout=25)
+    if response.status_code == 401:
+        from backend.services import replay_channels
+        replay_channels.refresh("youtube", account)
+        headers["Authorization"] = "Bearer " + str(account["access"])
+        response = requests.request(method, url, params=params, json=body, headers=headers, timeout=35)
+    if response.status_code >= 400:
+        raise RuntimeError(f"youtube_reporting_api_{response.status_code}")
+    return response
+
+
+def _reporting_pages(url: str, key: str, params: dict | None = None) -> list[dict[str, Any]]:
+    items: list[dict[str, Any]] = []
+    token = None
+    for _ in range(10):
+        query = dict(params or {})
+        if token:
+            query["pageToken"] = token
+        payload = _reporting_request("GET", url, params=query).json()
+        batch = payload.get(key) if isinstance(payload, dict) else []
+        if isinstance(batch, list):
+            items.extend(item for item in batch if isinstance(item, dict))
+        token = payload.get("nextPageToken") if isinstance(payload, dict) else None
+        if not token:
+            break
+    return items
+
+
+def _sync_reporting_archive(storage_dir: Path) -> dict[str, Any]:
+    """Create missing daily bulk-report jobs and archive newly available CSV reports."""
+    storage_dir = Path(storage_dir)
+    try:
+        storage_dir.mkdir(parents=True, exist_ok=True)
+        available_types = _reporting_pages(REPORTING + "reportTypes", "reportTypes", {"pageSize": 200})
+        targets = {}
+        for prefix in ("channel_basic_", "channel_traffic_source_"):
+            candidates = [row.get("id", "") for row in available_types if str(row.get("id", "")).startswith(prefix)]
+            if candidates:
+                targets[prefix] = sorted(candidates)[-1]
+        jobs = _reporting_pages(REPORTING + "jobs", "jobs", {"pageSize": 200})
+        for prefix, report_type in targets.items():
+            if not any(job.get("reportTypeId") == report_type for job in jobs):
+                created = _reporting_request("POST", REPORTING + "jobs", body={
+                    "reportTypeId": report_type, "name": "AutoClip Enhanced - " + report_type,
+                }).json()
+                if isinstance(created, dict) and created.get("id"):
+                    jobs.append(created)
+        recent = (datetime.now(timezone.utc) - timedelta(days=45)).isoformat(timespec="seconds").replace("+00:00", "Z")
+        downloaded = []
+        for job in jobs:
+            if job.get("reportTypeId") not in set(targets.values()) or not job.get("id"):
+                continue
+            reports = _reporting_pages(
+                REPORTING + "jobs/" + str(job["id"]) + "/reports", "reports",
+                {"pageSize": 200, "createdAfter": recent},
+            )
+            for report in reports:
+                report_id = str(report.get("id") or "")
+                download_url = str(report.get("downloadUrl") or "")
+                if not report_id or not download_url or not download_url.startswith("https://"):
+                    continue
+                safe_job = re.sub(r"[^A-Za-z0-9_-]", "_", str(job["id"]))
+                safe_report = re.sub(r"[^A-Za-z0-9_-]", "_", report_id)
+                target = storage_dir / f"{safe_job}_{safe_report}.csv"
+                if target.is_file() and target.stat().st_size:
+                    continue
+                response = _reporting_request("GET", download_url)
+                temporary = target.with_suffix(".csv.part")
+                temporary.write_bytes(response.content)
+                temporary.replace(target)
+                downloaded.append({
+                    "job_id": str(job["id"]), "report_id": report_id,
+                    "report_type": str(job.get("reportTypeId") or ""),
+                    "start_time": report.get("startTime"), "end_time": report.get("endTime"),
+                    "file": target.name, "bytes": target.stat().st_size,
+                })
+        manifest_path = storage_dir / "manifest.json"
+        previous = {}
+        try:
+            previous = json.loads(manifest_path.read_text(encoding="utf-8"))
+        except Exception:
+            pass
+        all_reports = {item.get("report_id"): item for item in previous.get("reports", []) if isinstance(item, dict)}
+        for item in downloaded:
+            all_reports[item["report_id"]] = item
+        manifest = {
+            "updated_at": datetime.now(timezone.utc).isoformat(),
+            "report_jobs": [{"id": str(job.get("id")), "report_type": job.get("reportTypeId")} for job in jobs
+                            if job.get("reportTypeId") in set(targets.values())],
+            "reports": list(all_reports.values())[-500:],
+        }
+        manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
+        return {"available": True, "jobs": len(manifest["report_jobs"]), "downloaded": len(downloaded),
+                "archived_reports": len(manifest["reports"]), "directory": str(storage_dir)}
+    except Exception as error:
+        return {"available": False, "reason": type(error).__name__, "directory": str(storage_dir)}
 
 
 def _competitor_research(clips: list[dict[str, Any]]) -> dict[str, Any]:
@@ -180,12 +310,22 @@ def _competitor_research(clips: list[dict[str, Any]]) -> dict[str, Any]:
             "search_volume": "not_available_not_inferred"}
 
 
-def collect_channel_analytics() -> dict[str, Any]:
-    """Fetch the user's own recent video metrics once per generation job."""
+def collect_channel_analytics(metadata_dir: Path | None = None) -> dict[str, Any]:
+    """Fetch first-party Analytics, actual YouTube search terms and daily bulk archives."""
     try:
-        return _collect_video_analytics()
+        analytics = collect_channel_analytics(metadata_dir)
     except Exception as error:
-        return {"available": False, "reason": type(error).__name__}
+        analytics = {"available": False, "reason": type(error).__name__, "youtube_search_terms": {"available": False, "terms": []}}
+    try:
+        if metadata_dir is not None:
+            archive_dir = Path(metadata_dir) / "youtube-reporting"
+        else:
+            from backend.core.path_utils import get_data_directory
+            archive_dir = get_data_directory() / "youtube-reporting"
+        analytics["reporting_archive"] = _sync_reporting_archive(archive_dir)
+    except Exception as error:
+        analytics["reporting_archive"] = {"available": False, "reason": type(error).__name__}
+    return analytics
 
 
 def collect_competitor_research(title: str, transcript: str = "") -> dict[str, Any]:
@@ -237,7 +377,7 @@ def enrich_selected_clips(clips: list[dict[str, Any]], verified_clips: list[Any]
         })
     prompt = (
         "You are a Turkish YouTube Shorts growth editor. Use the supplied transcript as the factual source. "
-        "Use channel Analytics and competitor/recent public-video evidence only when it is present and clearly relevant to THIS clip. "
+        "Use channel Analytics, actual first-party YouTube search terms, and competitor/recent public-video evidence only when clearly relevant to THIS clip. "
         "Never transfer a person, program, team, date or event from another clip. Never invent search volume, trend status, facts or quotes. "
         "For every clip return: recommended_title (bold but accurate, max 70 chars), title_variants (3 distinct accurate options), "
         "hook (a punchy opening line, 3-8 Turkish words, factually grounded), intro_text (one short factual context sentence, 8-16 words; metadata only, NEVER a burned-in 'Giriş:' overlay), "
@@ -250,6 +390,8 @@ def enrich_selected_clips(clips: list[dict[str, Any]], verified_clips: list[Any]
     payload = {
         "clips": inputs,
         "channel_analytics": analytics,
+        "channel_youtube_search_terms": analytics.get("youtube_search_terms", {"available": False, "terms": []}),
+        "daily_reporting_archive": analytics.get("reporting_archive", {"available": False}),
         "competitor_recent_video_research": competitors,
         "research_policy": "Observed public views/likes/comments and sampled top-level comments; not search-volume data.",
     }
