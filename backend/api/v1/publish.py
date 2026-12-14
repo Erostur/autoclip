@@ -92,7 +92,7 @@ class YouTubeDirectPublishBody(BaseModel):
     title: str = Field(..., min_length=1, max_length=100)
     description: str = Field("", max_length=4900)
     tags: list[str] = Field(default_factory=list)
-    category_id: str = Field(..., pattern=r"^\\d{1,4}$")
+    category_id: str = Field(..., pattern=r"^\d{1,4}$")
     privacy: str = Field("private", pattern=r"^(public|unlisted|private)$")
     subtitles: bool = True
     title_card: bool = True
@@ -155,6 +155,13 @@ def _bsky_error(exc: Exception) -> HTTPException:
 
 
 def _http_error(e: Exception) -> HTTPException:
+    message = str(getattr(e, "detail", None) or e)
+    if message == "youtube_channel_not_connected":
+        return HTTPException(status_code=401, detail=message)
+    if message == "youtube_upload_scope_missing_reconnect_required":
+        return HTTPException(status_code=409, detail=message)
+    if message.startswith("youtube_api_403"):
+        return HTTPException(status_code=403, detail=message)
     return _publisher_error(e)
 
 
