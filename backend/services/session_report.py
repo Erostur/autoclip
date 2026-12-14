@@ -89,6 +89,8 @@ def build_session_report(project_id: str) -> dict[str, Any]:
             "error": str(row.get("error") or "")[:500] or None,
             "render_duration_sec": row.get("render_duration_sec") or result.get("duration_sec"),
             "degraded_plain_render": bool(result.get("degraded_plain_render")),
+            "speaker_center_verification": result.get("speaker_center_verification")
+            if isinstance(result.get("speaker_center_verification"), dict) else None,
             "qa": {
                 "mode": qa.get("mode"),
                 "duration_ms": qa.get("duration_ms"),
@@ -145,6 +147,18 @@ def build_session_report(project_id: str) -> dict[str, Any]:
         warnings.append("Bir render işi sade yedek çıktıya düştü; kanal Outrosu ve görsel paketleme ayrıca doğrulanmalı.")
     if any(not row.get("verified") for row in speaker_timelines):
         warnings.append("Bazı kliplerde konuşmacı eşleşme güveni düşük; bu aralıklar geniş kadrajla bırakıldı.")
+    if any(
+        row.get("speaker_center_verification")
+        and not row["speaker_center_verification"].get("verified")
+        and not row["speaker_center_verification"].get("fallback_applied")
+        for row in safe_jobs
+    ):
+        warnings.append("Render sonrası konuşmacı merkez doğrulaması tamamlanamadı; klip elle kontrol edilmeli.")
+    if any(
+        row.get("speaker_center_verification", {}).get("fallback_applied")
+        for row in safe_jobs
+    ):
+        warnings.append("Konuşmacı merkez doğrulaması başarısız olan kliplerde güvenli tam-kare kadraj kullanıldı.")
     if any(
         check.get("checker") == "face" and check.get("outcome") == "fail"
         for row in safe_jobs for check in ((row.get("qa") or {}).get("checks") or [])

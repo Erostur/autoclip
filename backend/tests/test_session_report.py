@@ -35,7 +35,10 @@ def test_session_report_aggregates_project_evidence_and_publish_results(tmp_path
     monkeypatch.setattr("backend.core.path_utils.get_data_directory", lambda: tmp_path / "data")
     monkeypatch.setattr(store, "read", lambda _pid: {
         "jobs": [{"job_id": "job-1", "status": "completed", "title": "Render 1",
-                  "result": {"duration_sec": 78.0},
+                  "result": {"duration_sec": 78.0, "speaker_center_verification": {
+                      "available": True, "verified": False, "centered_speech_share": 0.52,
+                      "fallback_applied": True, "fallback_layout": "blur",
+                  }},
                   "qa": {"mode": "shadow", "duration_ms": 800, "checks": [
                       {"checker": "face", "outcome": "pass", "bucket": "centered"}
                   ]}}],
@@ -61,6 +64,8 @@ def test_session_report_aggregates_project_evidence_and_publish_results(tmp_path
     assert report["rendering"]["jobs"][0]["render_duration_sec"] == 78.0
     assert report["rendering"]["jobs"][0]["qa"]["checks"][0]["checker"] == "face"
     assert report["rendering"]["speaker_timelines"][0]["verified"] is True
+    assert report["rendering"]["jobs"][0]["speaker_center_verification"]["fallback_applied"] is True
+    assert any("güvenli tam-kare" in warning for warning in report["warnings"])
 
 
 def test_session_report_tolerates_missing_optional_evidence(tmp_path, monkeypatch):
