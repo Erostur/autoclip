@@ -20,7 +20,7 @@ def _now_iso() -> str:
 
 def _infer_channel(raw: dict[str, Any]) -> str:
     prov = str(raw.get("channel") or raw.get("provider") or "").strip().lower()
-    if prov in {"upload_post", "zernio", "bilibili", "bluesky", "local_launcher"}:
+    if prov in {"upload_post", "zernio", "bilibili", "bluesky", "local_launcher", "youtube_direct"}:
         return prov
     plats = [str(p).lower() for p in (raw.get("platforms") or [])]
     if plats == ["bilibili"]:
@@ -56,6 +56,7 @@ def _normalize_results(raw: dict[str, Any]) -> list[dict[str, Any]]:
                 "platform": plat,
                 "status": st,
                 "url": item.get("url") or None,
+                "video_id": item.get("video_id") or None,
                 "error": item.get("error") or (item.get("message") if st == "failed" else None),
             })
         return out
@@ -288,6 +289,18 @@ def cancel_unified_record(record_id: str, *, project_id: str | None = None) -> d
         path.unlink(missing_ok=True)
         return {"ok": True, "record_id": record_id, "status": "deleted"}
     channel = _infer_channel(raw)
+    if channel == "youtube_direct":
+        from backend.services import youtube_direct_publisher as youtube_direct
+        started = youtube_direct.start_publish(
+            pid, norm["clip_id"],
+            title=norm["title"] or str(raw.get("title") or ""),
+            description=str(raw.get("description") or ""),
+            tags=list(raw.get("tags") or []),
+            category_id=str(raw.get("category_id") or ""),
+            privacy=norm["visibility"],
+        )
+        return {"ok": True, "record_id": record_id, "channel": channel, "platforms": target_platforms, **started}
+
     if channel == "bilibili":
         from backend.services import bilibili_publisher as bili
         return bili.cancel_record(pid, record_id)
