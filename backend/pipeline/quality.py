@@ -71,7 +71,7 @@ class DurationProfile:
         n_lo, n_hi = self.topics_hint
         total = f"{int(self.total_sec // 60)} 分 {int(self.total_sec % 60)} 秒"
         count_rule = (
-            "- Shorts 目标提取 15 个片段；仅为目标，不是最低数量或硬上限。质量阈值优先：不足 15 个时不要补入低分片段，超过 15 个时不要截断合格片段。\\n"
+            "- Shorts 目标提取 15 个片段；仅为目标，不是最低数量或硬上限。质量阈值优先：不足 15 个时不要补入低分片段，超过 15 个时不要截断合格片段。\n"
             if self.max_clips is None and self.min_keep == 0
             else f"- 整条视频建议提取 {n_lo}–{n_hi} 个话题；话题之间不要重叠\\n"
         )
