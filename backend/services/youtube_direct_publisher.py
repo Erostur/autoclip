@@ -260,6 +260,9 @@ def _persist_publish_record(state: dict[str, Any], status_value: str, *, result=
         "description": str(state.get("description") or "")[:4900],
         "tags": list(state.get("tags") or []),
         "category_id": str(state.get("category_id") or ""),
+        "content_type": "shorts",
+        "aspect": "9:16",
+        "duration_sec": state.get("duration_sec"),
         "visibility": str(state.get("privacy") or "private"),
         "mode": "instant",
         "status": status_value,
@@ -317,7 +320,11 @@ def start_publish(project_id: str, clip_id: str, *, title: str, description: str
             video_path = Path(str(exported.get("path") or ""))
             if not video_path.is_file() or video_path.stat().st_size <= 0:
                 raise RuntimeError("youtube_upload_render_missing")
-            update(status="running", stage="uploading", progress=0)
+            update(
+                status="running", stage="uploading", progress=0,
+                duration_sec=float(exported.get("duration_sec") or 0), aspect="9:16",
+            )
+            _persist_publish_record(state, "submitted")
             result = _upload_video(
                 video_path,
                 title=title,
