@@ -41,18 +41,108 @@ def _speaker_framing(value, video, *, window=None, wait_sec=120, scans=None, cue
         return _j._local_speaker_framing(value, video, window=window, wait_sec=wait_sec, scans=scans, cues=cues)
 
 
+def _gemini_speaker_scenes(value, video, *, window, info, scans):
+    """Build crop/fit tracks from Gemini's synchronized audio-video speaker timeline."""
+    from backend.services.studio import framing
+    from backend.services import clipsmith_speaker
+
+    scene_rows = value.get('scenes') or []
+    if not scene_rows:
+        return None, 'unavailable'
+    clip_start = min(float(scene['start']) for scene in scene_rows)
+    clip_end = max(float(scene['end']) for scene in scene_rows)
+    cache_key = ('gemini_speaker_timeline', str(video), round(clip_start, 3), round(clip_end, 3))
+    if scans is not None and cache_key in scans:
+        timeline = scans[cache_key]
+    else:
+        timeline = clipsmith_speaker.analyze(video, clip_start, clip_end, Path(video).parent)
+        if scans is not None:
+            scans[cache_key] = timeline
+    if not timeline.get('available'):
+        return None, 'unavailable'
+    if not timeline.get('verified'):
+        logger.warning(
+            'Gemini speaker timeline below confidence coverage threshold: coverage=%s',
+            timeline.get('trusted_coverage'),
+        )
+        return None, 'uncertain'
+
+    out_w, out_h = window or (1080, 1920)
+    fraction = framing.window_fraction(int(info['width']), int(info['height']), int(out_w), int(out_h))
+    centers = {'left': 0.25, 'center': 0.5, 'right': 0.75}
+    segments = timeline.get('segments') or []
+    output = []
+    any_crop = False
+    for scene in scene_rows:
+        scene_start, scene_end = float(scene['start']), float(scene['end'])
+        cursor = scene_start
+        points = []
+        for segment in segments:
+            absolute_start = clip_start + float(segment.get('start_sec') or 0)
+            absolute_end = clip_start + float(segment.get('end_sec') or 0)
+            start = max(scene_start, cursor, absolute_start)
+            end = min(scene_end, absolute_end)
+            if end <= start:
+                continue
+            if start > cursor + 0.01:
+                points.append({'start': round(cursor - scene_start, 2), 'crop_x': 0.5, 'mode': 'fit'})
+            position = segment.get('position')
+            confidence = float(segment.get('confidence') or 0)
+            if confidence >= 0.82 and position in centers:
+                crop_x = framing.crop_x_for_center(centers[position], fraction)
+                mode = 'crop'
+                any_crop = True
+            else:
+                crop_x, mode = 0.5, 'fit'
+            points.append({'start': round(start - scene_start, 2), 'crop_x': round(crop_x, 4), 'mode': mode})
+            cursor = end
+        if cursor < scene_end - 0.01:
+            points.append({'start': round(max(0.0, cursor - scene_start), 2), 'crop_x': 0.5, 'mode': 'fit'})
+        if not points:
+            points = [{'start': 0.0, 'crop_x': 0.5, 'mode': 'fit'}]
+        if points[0]['start'] > 0:
+            points.insert(0, {'start': 0.0, 'crop_x': 0.5, 'mode': 'fit'})
+        points = framing.merge_points(points)
+        output.append({
+            **scene,
+            'crop_x': points[0]['crop_x'],
+            'crop_track': points,
+            'framing_source': 'auto',
+            'framing_adjusted': False,
+        })
+    if not any_crop:
+        return None, 'full_frame'
+    logger.info(
+        'Gemini audio-video speaker framing accepted: model=%s coverage=%s intervals=%d',
+        timeline.get('model'), timeline.get('trusted_coverage'), len(segments),
+    )
+    return output, 'speaker'
+
+
 def _local_speaker_framing(value, video, *, window, wait_sec, scans, cues):
     _j = jobs_facade()
     from backend.services.studio import framing
+    from backend.services.publish_export import _probe
+    info = _probe(video)
+    if not info.get('width') or not info.get('height'):
+        return None, 'full_frame'
+
+    # Prefer Gemini's synchronized audio/video speaker timeline. If Gemini is not configured
+    # or unavailable, retain the existing local YuNet/OpenCV tracking path. A low-confidence
+    # Gemini result deliberately falls back to a wide frame rather than guessing.
+    gemini_scenes, gemini_status = _gemini_speaker_scenes(
+        value, video, window=window, info=info, scans=scans,
+    )
+    if gemini_status == 'speaker':
+        return gemini_scenes, 'speaker'
+    if gemini_status == 'uncertain':
+        return None, 'full_frame_speaker_uncertain'
+
     deadline = _j.monotonic() + wait_sec
     while not framing.is_installed() and framing.get_status().get('status') == 'installing' and _j.monotonic() < deadline:
         _j.sleep(2)
     if not framing.is_installed():
         return None, 'full_frame_pending'
-    from backend.services.publish_export import _probe
-    info = _probe(video)
-    if not info.get('width') or not info.get('height'):
-        return None, 'full_frame'
     draft = Draft.model_validate({**value, 'aspect': 'portrait', 'layout': 'crop'})
     # Detection does not depend on the window: one pass serves the interview and podcast crops.
     key = tuple((scene.start, scene.end) for scene in draft.scenes)
@@ -66,7 +156,7 @@ def _local_speaker_framing(value, video, *, window, wait_sec, scans, cues):
             detected = framing.scan_speakers(video, draft.scenes)
         except (JobStopped, ProjectDeleted, ServiceRestarted):
             raise
-        except Exception as error:  # noqa: BLE001 - Wave 2 2-6: framing crash/timeout degrades to full frame
+        except Exception as error:  # noqa: BLE001 - framing crash/timeout degrades to full frame
             logger.warning('Local speaker framing failed; falling back to full frame: %s', type(error).__name__)
             return None, 'full_frame'
         if scans is None:
