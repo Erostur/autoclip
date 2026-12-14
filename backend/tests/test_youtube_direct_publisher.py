@@ -75,3 +75,27 @@ def test_resumable_upload_rejects_category_not_returned_as_assignable(tmp_path, 
             video, title="Kısa video", description="", tags=[],
             category_id="999", privacy="private", progress=lambda _value: None,
         )
+
+
+def test_gemini_category_suggestion_is_cached_per_clip(tmp_path, monkeypatch):
+    import json
+    from backend.services import publish_export
+
+    project_dir = tmp_path / "project"
+    metadata = project_dir / "metadata"
+    metadata.mkdir(parents=True)
+    (metadata / "youtube_category_suggestions.json").write_text(json.dumps({
+        "studio-0123456789abcdef0123456789abcdef": {
+            "category_id": "24", "reason": "Eğlence içeriği", "confidence": 0.91,
+            "cached_at": youtube.time.time(),
+        }
+    }), encoding="utf-8")
+    monkeypatch.setattr("backend.core.path_utils.get_project_directory", lambda _pid: project_dir)
+    monkeypatch.setattr(publish_export, "load_clip_meta", lambda *_args: {"title": "Test klibi"})
+    monkeypatch.setattr(youtube, "list_categories", lambda _region: [{"id": "24", "title": "Eğlence"}])
+    monkeypatch.setattr("backend.services.ai_model_settings.for_editing", lambda: pytest.fail("Gemini should not be called"))
+
+    result = youtube.suggest_category("project-1", "studio-0123456789abcdef0123456789abcdef")
+    assert result["available"] is True
+    assert result["cached"] is True
+    assert result["category_id"] == "24"
