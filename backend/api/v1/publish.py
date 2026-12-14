@@ -208,6 +208,12 @@ async def get_youtube_direct_categories(region_code: str = "TR"):
         raise _http_error(error)
 
 
+@router.post("/youtube-direct/{project_id}/clips/{clip_id}/category-suggestion")
+async def suggest_youtube_direct_category(project_id: str, clip_id: str):
+    _require_clip_meta(project_id, clip_id)
+    return await asyncio.to_thread(youtube_direct.suggest_category, project_id, clip_id)
+
+
 @router.post("/youtube-direct/{project_id}/clips/{clip_id}")
 async def start_youtube_direct_publish(project_id: str, clip_id: str, body: YouTubeDirectPublishBody):
     _require_clip_meta(project_id, clip_id)
