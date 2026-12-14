@@ -240,6 +240,12 @@ signal); every HTTP answer (even a 500) is seen. */
   draftSrt: (pid: string, draftId: string) => `${api.defaults.baseURL}/studio/${encodeURIComponent(pid)}/drafts/${encodeURIComponent(draftId)}/subtitles.srt`,
   youtubeDirectStatus: (): Promise<{ connected: boolean; upload_scope: boolean; needs_reconnect_for_upload: boolean; channel_id?: string }> =>
     api.get('/publish/youtube-direct/status'),
+  beginYouTubeChannelConnection: (): Promise<{ id: string; url: string; code?: string }> =>
+    api.post('/replay-channels/youtube/connect', {}, { retry: false }),
+  pollYouTubeChannelConnection: (attempt: string): Promise<{ pending: boolean }> =>
+    api.post(`/replay-channels/youtube/connect/${encodeURIComponent(attempt)}`, {}, { retry: false }),
+  cancelYouTubeChannelConnection: (attempt: string): Promise<{ cancelled: boolean }> =>
+    api.delete(`/replay-channels/youtube/connect/${encodeURIComponent(attempt)}`, { retry: false }),
   youtubeDirectCategories: (regionCode = 'TR'): Promise<{ categories: { id: string; title: string }[] }> =>
     api.get('/publish/youtube-direct/categories', { params: { region_code: regionCode } }),
   youtubeDirectCategorySuggestion: (pid: string, clipId: string): Promise<{
