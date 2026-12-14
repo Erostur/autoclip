@@ -5,8 +5,9 @@ app ships the channel identity without asking the user to upload files.
 """
 from __future__ import annotations
 
-import subprocess
 from pathlib import Path
+
+from backend.core import project_cancellation
 
 from PIL import Image, ImageDraw, ImageFont
 
@@ -107,5 +108,5 @@ def ensure_default_branding_assets() -> dict[str, Path]:
             "-c:v", "libx264", "-preset", "veryfast", "-crf", "24", "-pix_fmt", "yuv420p",
             "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart", str(video_path),
         ]
-        subprocess.run(command, check=True, capture_output=True, timeout=120)
+        project_cancellation.run(command, check=True, capture_output=True, timeout=120)
     return {"logo": logo_path, "outro": video_path}
