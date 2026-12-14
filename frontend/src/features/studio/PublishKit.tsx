@@ -431,6 +431,7 @@ export default function PublishKit({ projectId, variant, job, post, onPostChange
     {variant?.status === 'completed' && variant.render_job_id && (
       <section className="studio-publish-section" style={{ width: '100%' }}>
         <h2>{t('YouTube doğrudan yükleme')}</h2>
+        <p className="studio-muted">{t('Doğrudan yüklemeler YouTube Data API kotası kullanır; günlük sınır hesabınıza ve kanalınıza bağlıdır.')}</p>
         {!youtubeStatus?.connected ? (
           <div>
             <p className="studio-muted">{t('YouTube kanal bağlantısı bulunamadı. Doğrudan yükleme için hesabınızı bağlayın.')}</p>
