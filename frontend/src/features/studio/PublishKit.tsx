@@ -172,6 +172,40 @@ export default function PublishKit({ projectId, variant, job, post, onPostChange
     event.preventDefault()
     try { await observeStudioDownload(() => saveLocalFile(kitPath), projectId, jobId, props); acToast.success({ key: 'publish-kit-export', content: t('发布包已保存到下载文件夹') }) } catch { acToast.error({ key: 'publish-kit-export', content: t('下载失败，请稍后重试') }) }
   }
+  const reconnectYouTubeForUpload = async () => {
+    setYoutubeUploadError('')
+    try {
+      const flow = await studioApi.beginYouTubeChannelConnection()
+      await openExternalLink(flow.url)
+      if (flow.code) acToast.info({ key: 'youtube-direct-auth', content: `${t('YouTube yetkisini onaylayın')}: ${flow.code}` })
+      let completed = false
+      for (let attempt = 0; attempt < 120; attempt += 1) {
+        await new Promise(resolve => window.setTimeout(resolve, 2500))
+        const state = await studioApi.pollYouTubeChannelConnection(flow.id)
+        if (!state.pending) {
+          completed = true
+          break
+        }
+      }
+      if (!completed) throw new Error(t('YouTube bağlantı onayı zaman aşımına uğradı.'))
+      const status = await studioApi.youtubeDirectStatus()
+      setYoutubeStatus(status)
+      if (status.connected) {
+        const response = await studioApi.youtubeDirectCategories('TR')
+        setYoutubeCategories(response.categories || [])
+        const suggestion = await studioApi.youtubeDirectCategorySuggestion(projectId, `studio-${variant?.render_job_id || ''}`)
+        setYoutubeCategorySuggestion(suggestion)
+        if (suggestion.available && suggestion.category_id) setYoutubeCategoryId(suggestion.category_id)
+      }
+      acToast.success({ key: 'youtube-direct-auth', content: t('YouTube yükleme izni etkinleştirildi.') })
+    } catch (error) {
+      const detail = (error as { response?: { data?: { detail?: string } }; message?: string })?.response?.data?.detail
+        || (error as { message?: string })?.message
+        || t('YouTube hesabı yeniden bağlanamadı.')
+      setYoutubeUploadError(String(detail))
+    }
+  }
+
   const uploadDirectToYouTube = async () => {
     if (!variant?.render_job_id || !youtubeCategoryId || youtubeUploading) return
     setYoutubeUploading(true)
@@ -325,7 +359,12 @@ export default function PublishKit({ projectId, variant, job, post, onPostChange
         {!youtubeStatus?.connected ? (
           <p className="studio-muted">{t('YouTube kanal bağlantısı bulunamadı. Ayarlar bölümünden kanalınızı bağlayın.')}</p>
         ) : youtubeStatus.needs_reconnect_for_upload ? (
-          <p className="studio-muted">{t('Doğrudan yükleme izni eksik. Ayarlar bölümünden YouTube hesabınızı yeniden bağlayıp video yükleme iznini onaylayın.')}</p>
+          <div>
+            <p className="studio-muted">{t('Doğrudan yükleme izni eksik. YouTube hesabınızı yeniden bağlayıp video yükleme iznini onaylayın.')}</p>
+            <Btn size="sm" loading={youtubeUploading} disabled={youtubeUploading} onClick={() => void reconnectYouTubeForUpload()}>
+              {t('YouTube yükleme iznini etkinleştir')}
+            </Btn>
+          </div>
         ) : (
           <>
             {youtubeCategorySuggestion?.available && (
