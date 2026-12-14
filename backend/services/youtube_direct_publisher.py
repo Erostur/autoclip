@@ -397,7 +397,7 @@ def suggest_category(project_id: str, clip_id: str) -> dict[str, Any]:
                 connection = ai_model_settings.connection_for(settings, assignment)
             except Exception:
                 continue
-            if connection.provider == "gemini" and connection.api_key and "2.5-flash" not in str(assignment.model).lower():
+            if connection.provider == "gemini" and connection.api_key and "flash" in str(assignment.model).lower() and "2.5-flash" not in str(assignment.model).lower():
                 binding = (connection.api_key, assignment.model)
                 break
         if not binding:
