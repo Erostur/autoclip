@@ -4,7 +4,7 @@ on:
   pull_request:
     branches: [main]
   push:
-    branches: [autoclip-enhanced/v1.7.5-base]
+    branches: [autoclip-enhanced/v1.7.5-base, autoclip-enhanced/v1.7.5-clipsmith-transfer]
 
 permissions:
   contents: read
