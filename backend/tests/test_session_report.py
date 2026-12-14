@@ -26,12 +26,19 @@ def test_session_report_aggregates_project_evidence_and_publish_results(tmp_path
     (metadata / "step4_titles.json").write_text(json.dumps([
         {"generated_title": "Başlık 1"}, {"generated_title": "Başlık 2"}
     ]), encoding="utf-8")
+    (metadata / "speaker_timeline_0_78000.json").write_text(json.dumps({
+        "available": True, "verified": True, "start_sec": 0.0, "end_sec": 78.0,
+        "trusted_coverage": 0.84, "model": "gemini-3-flash",
+    }), encoding="utf-8")
 
     monkeypatch.setattr("backend.core.path_utils.get_project_directory", lambda _pid: project_dir)
     monkeypatch.setattr("backend.core.path_utils.get_data_directory", lambda: tmp_path / "data")
     monkeypatch.setattr(store, "read", lambda _pid: {
         "jobs": [{"job_id": "job-1", "status": "completed", "title": "Render 1",
-                  "result": {"duration_sec": 78.0}}],
+                  "result": {"duration_sec": 78.0},
+                  "qa": {"mode": "shadow", "duration_ms": 800, "checks": [
+                      {"checker": "face", "outcome": "pass", "bucket": "centered"}
+                  ]}}],
         "output_variants": [{"id": "variant-1", "strategy_id": "youtube_shorts",
                              "status": "completed", "render_job_id": "job-1"}],
     })
@@ -48,6 +55,8 @@ def test_session_report_aggregates_project_evidence_and_publish_results(tmp_path
     assert report["audience"]["competitor_research"]["available"] is True
     assert report["seo"]["clips_enriched"] == 7
     assert report["rendering"]["jobs"][0]["render_duration_sec"] == 78.0
+    assert report["rendering"]["jobs"][0]["qa"]["checks"][0]["checker"] == "face"
+    assert report["rendering"]["speaker_timelines"][0]["verified"] is True
 
 
 def test_session_report_tolerates_missing_optional_evidence(tmp_path, monkeypatch):
