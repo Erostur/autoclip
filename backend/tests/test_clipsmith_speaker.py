@@ -70,3 +70,15 @@ def test_gemini_speaker_timeline_is_cached_across_output_windows(monkeypatch):
     )
     assert first[1] == second[1] == "speaker"
     assert len(calls) == 1
+
+
+def test_gemini_speaker_preview_preserves_job_cancellation(monkeypatch):
+    import pytest
+    from backend.core.project_cancellation import JobStopped
+
+    monkeypatch.setattr("backend.services.clipsmith_speaker._gemini_binding", lambda: ("api-key", "gemini-3-flash"))
+    monkeypatch.setattr("backend.services.clipsmith_speaker._preview", lambda *_args: (_ for _ in ()).throw(JobStopped()))
+    with pytest.raises(JobStopped):
+        __import__("backend.services.clipsmith_speaker", fromlist=["analyze"]).analyze(
+            Path("input.mp4"), 0.0, 5.0,
+        )
