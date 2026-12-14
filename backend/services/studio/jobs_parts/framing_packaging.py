@@ -61,7 +61,11 @@ def _persist_speaker_timeline(video, timeline):
             'analysis_seconds': timeline.get('analysis_seconds'),
             'segments': timeline.get('segments') or [],
         }
-        target = metadata / 'speaker_timeline.json'
+        start_ms = int(round(float(timeline.get('start_sec') or 0) * 1000))
+        end_ms = int(round(float(timeline.get('end_sec') or 0) * 1000))
+        payload['start_sec'] = timeline.get('start_sec')
+        payload['end_sec'] = timeline.get('end_sec')
+        target = metadata / f'speaker_timeline_{start_ms}_{end_ms}.json'
         temporary = target.with_suffix('.json.part')
         temporary.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding='utf-8')
         temporary.replace(target)
