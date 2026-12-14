@@ -231,9 +231,9 @@ def _sync_reporting_archive(storage_dir: Path) -> dict[str, Any]:
         }
         manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
         return {"available": bool(manifest["report_jobs"]), "jobs": len(manifest["report_jobs"]), "downloaded": len(downloaded),
-                "archived_reports": len(manifest["reports"]), "directory": str(storage_dir)}
+                "archived_reports": len(manifest["reports"])}
     except Exception as error:
-        return {"available": False, "reason": type(error).__name__, "directory": str(storage_dir)}
+        return {"available": False, "reason": type(error).__name__}
 
 
 def _competitor_research(clips: list[dict[str, Any]]) -> dict[str, Any]:
