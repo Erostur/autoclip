@@ -71,6 +71,7 @@ def build_session_report(project_id: str) -> dict[str, Any]:
         if not isinstance(row, dict):
             continue
         result = row.get("result") if isinstance(row.get("result"), dict) else {}
+        qa = row.get("qa") if isinstance(row.get("qa"), dict) else {}
         safe_jobs.append({
             "job_id": str(row.get("job_id") or ""),
             "status": str(row.get("status") or "unknown"),
@@ -79,6 +80,12 @@ def build_session_report(project_id: str) -> dict[str, Any]:
             "completed_at": row.get("completed_at"),
             "error": str(row.get("error") or "")[:500] or None,
             "render_duration_sec": row.get("render_duration_sec") or result.get("duration_sec"),
+            "degraded_plain_render": bool(result.get("degraded_plain_render")),
+            "qa": {
+                "mode": qa.get("mode"),
+                "duration_ms": qa.get("duration_ms"),
+                "checks": qa.get("checks") if isinstance(qa.get("checks"), list) else [],
+            } if qa else None,
         })
     safe_variants = [
         {
@@ -124,6 +131,13 @@ def build_session_report(project_id: str) -> dict[str, Any]:
         warnings.append("Rakip araştırması verisi bulunmuyor; bu durum üretimi engellemez.")
     if any(row.get("status") == "failed" for row in safe_jobs):
         warnings.append("En az bir render işi başarısız.")
+    if any(row.get("degraded_plain_render") for row in safe_jobs):
+        warnings.append("Bir render işi sade yedek çıktıya düştü; kanal Outrosu ve görsel paketleme ayrıca doğrulanmalı.")
+    if any(
+        check.get("checker") == "face" and check.get("outcome") == "fail"
+        for row in safe_jobs for check in ((row.get("qa") or {}).get("checks") or [])
+    ):
+        warnings.append("Render sonrası yüz/kadraj kalite kontrolü en az bir klipte başarısız oldu.")
     if upload_failed:
         warnings.append("En az bir yayın/yükleme işi başarısız veya kesintiye uğramış.")
 
