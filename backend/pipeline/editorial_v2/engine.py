@@ -137,7 +137,7 @@ def find_editorial_clips(
         index_elapsed_sec=index_elapsed,
         discovery_elapsed_sec=discovery_elapsed,
         verification_elapsed_sec=verification_elapsed,
-        llm_calls=int(disc_report.get("llm_calls", 0) or 0) + int(verify_summary.get("llm_batches", 0) or 0),
+        llm_calls=int(disc_report.get("llm_calls", 0) or 0) + int(verify_summary.get("llm_batches", 0) or 0) + int(growth_packaging_report.get("llm_calls", 0) or 0),
         fallback_used=bool(disc_report.get("fallback_used", False)),
     )
 
