@@ -60,10 +60,13 @@ def build_session_report(project_id: str) -> dict[str, Any]:
 
     reporting_manifest = _read_json(metadata / "youtube-reporting" / "manifest.json")
     speaker_timelines = [
-        _read_json(path) for path in sorted(metadata.glob("speaker_timeline*.json"))
+        _read_json(path) for path in metadata.glob("speaker_timeline*.json")
         if path.is_file()
     ]
-    speaker_timelines = [row for row in speaker_timelines if row]
+    speaker_timelines = sorted(
+        (row for row in speaker_timelines if row),
+        key=lambda row: float(row.get("start_sec") or 0),
+    )
     speaker_timeline = speaker_timelines[-1] if speaker_timelines else {}
     try:
         workspace = store.read(project_id)
