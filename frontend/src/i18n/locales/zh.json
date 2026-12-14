@@ -3145,7 +3145,6 @@
   "publish.composer.edit_btn": "编辑",
   "publish.composer.download_kit": "打包下载",
   "publish.calendar.reauth_btn": "去重新授权",
-  "Marka ayarları alınamadı。": "无法读取品牌设置。",
   "Outro yüklenemedi.": "无法上传片尾视频。",
   "Outro kaldırılamadı.": "无法移除片尾视频。",
   "Kanal logosu yüklenemedi.": "无法上传频道标志。",
@@ -3198,5 +3197,6 @@
   "3 kanca başlık üret": "生成 3 个钩子标题",
   "Kısa giriş bağlamı": "简短开场背景",
   "Bu kısa olgusal metin yayın açıklamasına bağlam sağlar; videoya büyük yazı olarak basılmaz.": "这段简短事实文字用于发布说明，不会以大字烧录到视频中。",
-  "Outro ayarları": "片尾设置"
+  "Outro ayarları": "片尾设置",
+  "Marka ayarları alınamadı.": "无法读取品牌设置。"
 }
