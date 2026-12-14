@@ -173,6 +173,8 @@ export default function PublishKit({ projectId, variant, job, post, onPostChange
     try { await observeStudioDownload(() => saveLocalFile(kitPath), projectId, jobId, props); acToast.success({ key: 'publish-kit-export', content: t('发布包已保存到下载文件夹') }) } catch { acToast.error({ key: 'publish-kit-export', content: t('下载失败，请稍后重试') }) }
   }
   const reconnectYouTubeForUpload = async () => {
+    if (youtubeUploading) return
+    setYoutubeUploading(true)
     setYoutubeUploadError('')
     try {
       const flow = await studioApi.beginYouTubeChannelConnection()
@@ -203,6 +205,8 @@ export default function PublishKit({ projectId, variant, job, post, onPostChange
         || (error as { message?: string })?.message
         || t('YouTube hesabı yeniden bağlanamadı.')
       setYoutubeUploadError(String(detail))
+    } finally {
+      setYoutubeUploading(false)
     }
   }
 
@@ -357,7 +361,12 @@ export default function PublishKit({ projectId, variant, job, post, onPostChange
       <section className="studio-publish-section" style={{ width: '100%' }}>
         <h2>{t('YouTube doğrudan yükleme')}</h2>
         {!youtubeStatus?.connected ? (
-          <p className="studio-muted">{t('YouTube kanal bağlantısı bulunamadı. Ayarlar bölümünden kanalınızı bağlayın.')}</p>
+          <div>
+            <p className="studio-muted">{t('YouTube kanal bağlantısı bulunamadı. Doğrudan yükleme için hesabınızı bağlayın.')}</p>
+            <Btn size="sm" loading={youtubeUploading} disabled={youtubeUploading} onClick={() => void reconnectYouTubeForUpload()}>
+              {t('YouTube hesabını bağla')}
+            </Btn>
+          </div>
         ) : youtubeStatus.needs_reconnect_for_upload ? (
           <div>
             <p className="studio-muted">{t('Doğrudan yükleme izni eksik. YouTube hesabınızı yeniden bağlayıp video yükleme iznini onaylayın.')}</p>
