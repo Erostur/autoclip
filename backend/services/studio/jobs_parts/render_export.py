@@ -408,9 +408,9 @@ def _render(project_id, draft, job_id, *, brand_outro=False, html_template=None,
         if not (isinstance(result, dict) and result.get("degraded_plain_render")):
             speaker_check = _verify_rendered_speaker_center(project_id, draft, job_id)
         if speaker_check is not None:
-            if speaker_check.get("available") and not speaker_check.get("verified"):
+            if not (speaker_check.get("available") and speaker_check.get("verified")):
                 logger.warning(
-                    "Post-render speaker centre check failed; retrying with full-frame layout (%s)",
+                    "Post-render speaker centre check unavailable or failed; retrying with full-frame layout (%s)",
                     speaker_check.get("centered_speech_share"),
                 )
                 safe_draft = _speaker_safe_full_frame_draft(draft)
@@ -423,6 +423,10 @@ def _render(project_id, draft, job_id, *, brand_outro=False, html_template=None,
                     **speaker_check,
                     "fallback_applied": True,
                     "fallback_layout": "blur",
+                    "fallback_reason": (
+                        "post_render_check_unavailable"
+                        if not speaker_check.get("available") else "speaker_not_centered"
+                    ),
                 }
                 if isinstance(result, dict):
                     warnings = list(result.get("warnings") or [])
