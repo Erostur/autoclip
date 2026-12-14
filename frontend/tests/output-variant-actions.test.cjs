@@ -40,7 +40,7 @@ test('completed videos with a confirmed outro show a visible shortcut to the out
     job: { status, brand_outro: true, result: { duration: 30, outro_applied: outroApplied } },
   }))
 
-  assert.match(render(true), /<p[^>]*>包含 Made with AutoClip 片尾.*<a href="\/settings\?section=outro">设置<\/a><\/p>/)
+  assert.match(render(true), /<p[^>]*>Kanal Outro videosu eklendi.*<a href="\/settings\?section=outro">Outro ayarları<\/a><\/p>/)
   assert.doesNotMatch(render(false), /section=outro/)
   assert.doesNotMatch(render(undefined), /section=outro/)
   assert.doesNotMatch(render(true, 'rendering'), /section=outro/)
