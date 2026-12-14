@@ -139,14 +139,24 @@ def test_http_hook_variants_route(monkeypatch):
     assert body['highlights'][0]['start'] == pytest.approx(24.0)
 
 
-def test_http_hook_variants_feature_flag_kill_switch(monkeypatch):
+def test_http_hook_variants_route_is_available_without_experiment_flag(monkeypatch):
     draft, _ = _draft_with_cues()
-    monkeypatch.setenv('AUTOCLIP_FLAGS', 'studio_hook_studio_v1=off')
+    monkeypatch.delenv('AUTOCLIP_FLAGS', raising=False)
+    monkeypatch.setattr(studio_api, 'project_or_404', lambda pid, db: object())
+    monkeypatch.setattr(studio_api.store, 'read', lambda pid: {'drafts': [draft.model_dump()], 'output_variants': []})
+    monkeypatch.setattr(
+        'backend.services.studio.hooks.generate_hook_package',
+        lambda body, cues, strategy_id=None: {
+            'variants': [{'id': 'hook-question', 'angle': 'question', 'text': 'İlk üç saniyede neden izleyici kaybediliyor?', 'recommended_style': 'editorial'}],
+            'highlights': [],
+            'intro_text': 'İzleyiciyi ilk saniyelerde yakalayan somut bir giriş.',
+        },
+    )
     app = FastAPI()
     app.include_router(studio_api.router, prefix='/api/v1/studio')
     app.dependency_overrides[get_db] = lambda: None
     client = TestClient(app)
 
     res = client.post('/api/v1/studio/p1/hook-variants', json=draft.model_dump())
-    assert res.status_code == 503
-    assert res.json()['detail']['code'] == 'disabled'
+    assert res.status_code == 200
+    assert res.json()['variants'][0]['angle'] == 'question'
