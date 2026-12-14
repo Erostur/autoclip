@@ -107,7 +107,7 @@ export default function PublishKit({ projectId, variant, job, post, onPostChange
           const suggestion = await studioApi.youtubeDirectCategorySuggestion(projectId, `studio-${variant.render_job_id}`)
           if (!cancelled) {
             setYoutubeCategorySuggestion(suggestion)
-            if (suggestion.available && suggestion.category_id) setYoutubeCategoryId(current => current || suggestion.category_id || '')
+            if (suggestion.available && suggestion.category_id) setYoutubeCategoryId(suggestion.available ? suggestion.category_id || '' : '')
           }
         }
       } catch {
@@ -240,7 +240,7 @@ export default function PublishKit({ projectId, variant, job, post, onPostChange
         setYoutubeCategories(response.categories || [])
         const suggestion = await studioApi.youtubeDirectCategorySuggestion(projectId, `studio-${variant?.render_job_id || ''}`)
         setYoutubeCategorySuggestion(suggestion)
-        if (suggestion.available && suggestion.category_id) setYoutubeCategoryId(suggestion.category_id)
+        setYoutubeCategoryId(suggestion.available ? suggestion.category_id || '' : '')
       }
       acToast.success({ key: 'youtube-direct-auth', content: t('YouTube yükleme izni etkinleştirildi.') })
     } catch (error) {
