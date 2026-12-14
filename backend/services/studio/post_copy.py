@@ -68,6 +68,7 @@ PROMPT = (
     'source 为空时不写出处、节目名、频道名，不用空括号占位，也不根据人物或话题猜测；人物身份只用 lines 中明确给出的事实。'
     'source 为空时 tags 只使用 lines 中出现的原词，不翻译或猜测人物、公司名称；可以少于建议数量。'
     '另外返回 search_queries（最多 8 条由人物/节目/事件构成的自然搜索短语）、entities（仅字幕明确出现的实体）、hashtags（不带 #，最多 8 条）。'
+    'YouTube Shorts 的 hashtags 保留最多 3 个字幕相关主题标签，并补充 youtube、keşfet、short、viral 这四个通用发现标签；不得承诺 viral 效果。'
     'search_queries/entities/hashtags 必须能在 lines 中找到依据；不要声称搜索量或热度。'
     '只返回 JSON：{"posts":{"平台id":{"title":"...","description":"...","tags":["..."],"search_queries":["..."],"entities":["..."],"hashtags":["..."]}}}'
 )
