@@ -14,6 +14,8 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
+from backend.core.project_cancellation import JobStopped, ProjectDeleted, ServiceRestarted
+
 
 class SpeakerSegment(BaseModel):
     start_sec: float = Field(ge=0)
@@ -155,6 +157,8 @@ def analyze(video: Path, start: float, end: float, workdir: Path | None = None) 
             "confidence_threshold": 0.82,
             "analysis_seconds": round(time.perf_counter() - started, 3),
         }
+    except (JobStopped, ProjectDeleted, ServiceRestarted):
+        raise
     except Exception as error:
         return {
             "available": False,
