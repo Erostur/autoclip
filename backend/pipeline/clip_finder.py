@@ -46,14 +46,19 @@ CJK = re.compile(r'[\u4e00-\u9fff]')
 
 
 def short_video_profile(profile: DurationProfile) -> DurationProfile:
-    """Clip lengths for short-video platforms.
+    """ClipSmith-compatible Shorts range; the separately appended 3 s outro is not selection time.
 
-    The legacy long-video tier (90 s minimum, 2–6 min target) was a podcast-clip rule; padding a
-    60 s answer to 90 s drags in the next question. Short sources keep their own tighter tier.
+    Keep every clip that passes the quality threshold. A target count is advisory only:
+    no minimum-score backfill and no hard 6/10/15 clip cap.
     """
-    if profile.tier == 'short':
-        return profile
-    return dataclasses.replace(profile, min_clip_sec=60, target_clip_sec=(90, 180), max_clip_sec=300)
+    return dataclasses.replace(
+        profile,
+        min_clip_sec=57.2,
+        target_clip_sec=(65.0, 82.0),
+        max_clip_sec=85.3,
+        min_keep=0,
+        max_clips=None,
+    )
 
 
 class ClipFinderError(RuntimeError):
