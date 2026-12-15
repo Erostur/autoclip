@@ -97,11 +97,11 @@ def gemini_fallback_candidates(
     if status == 404:
         if bare.startswith(("gemini-4.", "gemini-4-")):
             pool = (_GEMINI_3X_PRIMARY_FALLBACK, _GEMINI_3X_LITE_FALLBACK, _GEMINI_3X_SECONDARY_FALLBACK)
-            return tuple(c for c in pool if c != bare)[:3]
+            return tuple(dict.fromkeys(c for c in pool if c != bare))[:3]
         if bare in _GEMINI_RETIRED_PRESET_MODELS or bare.startswith(("gemini-3.", "gemini-3-")):
             # Gemini 2.5 retired for new keys on 2026-12-01; stay on active 3.x Flash tiers first.
             pool = (_GEMINI_3X_LITE_FALLBACK, _GEMINI_3X_PRIMARY_FALLBACK, _GEMINI_3X_SECONDARY_FALLBACK)
-            return tuple(c for c in pool if c != bare)[:2]
+            return tuple(dict.fromkeys(c for c in pool if c != bare))[:2]
         if bare.startswith("gemini-2.5-"):
             # Google retired Gemini 2.5 for new keys on 2026-12-01; fall back across 3.x Flash tiers
             # so a transient 503 on gemini-3.8-flash still has two sibling tiers to recover through.
@@ -114,14 +114,14 @@ def gemini_fallback_candidates(
             if bare.startswith("gemini-2.5-")
             else (_GEMINI_3X_LITE_FALLBACK, _GEMINI_LITE_FALLBACK_MODEL)
         )
-        return tuple(c for c in pool if c != bare)[:1]
+        return tuple(dict.fromkeys(c for c in pool if c != bare))[:1]
     if status == 503 and active_clip_job:
         pool = (
             (_GEMINI_LITE_FALLBACK_MODEL, _GEMINI_3X_LITE_FALLBACK, _GEMINI_3X_SECONDARY_FALLBACK)
             if bare == _GEMINI_FALLBACK_MODEL
             else (_GEMINI_3X_LITE_FALLBACK, _GEMINI_3X_SECONDARY_FALLBACK, _GEMINI_LITE_FALLBACK_MODEL)
         )
-        return tuple(c for c in pool if c != bare)[:2]
+        return tuple(dict.fromkeys(c for c in pool if c != bare))[:2]
     return ()
 
 
