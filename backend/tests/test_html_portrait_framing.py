@@ -112,6 +112,11 @@ def _arm(monkeypatch, video):
         'frontal': [{'x': CENTER, 'w': 0.12, 'motion': 0.0, 'area': 1.0}],
         'turned': [],
     })
+    # Exercise the verified audio/video speaker route without requiring live Gemini credentials.
+    monkeypatch.setattr('backend.services.clipsmith_speaker.analyze', lambda _video, start, end, *_a: {
+        'available': True, 'verified': True, 'trusted_coverage': 1.0, 'model': 'gemini-test',
+        'segments': [{'start_sec': 0.0, 'end_sec': float(end) - float(start), 'position': 'right', 'confidence': 0.95}],
+    })
 
 
 def _derive(video, template):
