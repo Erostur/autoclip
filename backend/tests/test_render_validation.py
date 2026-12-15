@@ -315,16 +315,18 @@ REASONS = {'timeout': 'probe_timeout', 'garbage': 'probe_unreadable', 'empty': '
 
 
 @pytest.mark.parametrize('mode', sorted(REASONS))
-def test_outro_probe_failure_delivers_body_and_reports_not_added(isolated, monkeypatch, caplog, mode):
+def test_outro_probe_failure_blocks_delivery_without_a_verified_outro(isolated, monkeypatch, caplog, mode):
     body = _clip(isolated / 'body.mp4', 2, audio=True)
     expected = body.read_bytes()
     out = isolated / 'out.mp4'
     _break_outro_probe(monkeypatch, mode)
     report = {}
     with caplog.at_level(logging.WARNING, logger=output_branding.__name__):
-        assert output_branding.append_outro(body, out, width=320, height=240, report=report) is False
-    assert out.read_bytes() == expected
-    assert 'outro_seconds' not in report
+        with pytest.raises(RuntimeError, match='Zorunlu kanal outrosu'):
+            output_branding.append_outro(body, out, width=320, height=240, report=report)
+    assert body.read_bytes() == expected
+    assert not out.exists()
+    assert report.get('outro_error') == REASONS[mode]
     assert not list(isolated.glob('*.branding.part.mp4'))
     messages = [r.getMessage() for r in caplog.records]
     assert f'Outro skipped: {REASONS[mode]}' in messages
@@ -332,7 +334,7 @@ def test_outro_probe_failure_delivers_body_and_reports_not_added(isolated, monke
 
 
 @pytest.mark.parametrize('mode', sorted(REASONS))
-def test_render_with_unprobeable_outro_ships_validated_body_with_warning(isolated, monkeypatch, mode):
+def test_render_with_unprobeable_outro_fails_closed(isolated, monkeypatch, mode):
     folder = store.directory('p') / 'output/studio'
     folder.mkdir(parents=True)
     output = folder / 'job.mp4'
@@ -352,10 +354,10 @@ def test_render_with_unprobeable_outro_ships_validated_body_with_warning(isolate
     _break_outro_probe(monkeypatch, mode)
     draft = Draft(id='d', title='t', subtitles=False, original_audio=False, aspect='original',
                   scenes=[Scene(id='s', start=0, end=3)])
-    result = render.render_draft('p', source, draft, 'job', lambda _: None, brand_outro=True)
-    assert result['outro_applied'] is False
-    assert WARNING in result['warnings']
-    assert output.read_bytes() == body.read_bytes()
+    with pytest.raises(RuntimeError, match='Zorunlu kanal outrosu'):
+        render.render_draft('p', source, draft, 'job', lambda _: None, brand_outro=True)
+    assert not output.exists()
+    assert body.is_file()
 
 
 def test_append_outro_without_valid_duration_never_returns_true(isolated, monkeypatch):
@@ -367,11 +369,13 @@ def test_append_outro_without_valid_duration_never_returns_true(isolated, monkey
     monkeypatch.setattr(output_branding, '_append', fake_append)
     out = isolated / 'o.mp4'
     expected = body.read_bytes()
-    assert output_branding.append_outro(body, out, width=320, height=240, report={}) is False
-    assert out.read_bytes() == expected
+    with pytest.raises(RuntimeError, match='Zorunlu kanal outrosu'):
+        output_branding.append_outro(body, out, width=320, height=240, report={})
+    assert body.read_bytes() == expected
+    assert not out.exists()
 
 
-@pytest.mark.parametrize('designed,expected', [(True, 3.0), (False, 1.0)])
+@pytest.mark.parametrize('designed,expected', [(True, 3.0), (False, 3.0)])
 def test_real_media_outro_duration_designed_and_text_fallback(isolated, monkeypatch, designed, expected):
     if not designed:
         empty = isolated / 'no-assets'
