@@ -242,14 +242,22 @@ def _sync_reporting_archive(storage_dir: Path) -> dict[str, Any]:
             candidates = [row.get("id", "") for row in available_types if str(row.get("id", "")).startswith(prefix)]
             if candidates:
                 targets[prefix] = sorted(candidates)[-1]
-        jobs = _reporting_pages(REPORTING + "jobs", "jobs", {"pageSize": 200})
+        listed_jobs = _reporting_pages(REPORTING + "jobs", "jobs", {"pageSize": 200})
+        # Reporting may return multiple historical jobs for one report type. Keep one
+        # canonical (newest) job per requested type to avoid duplicate archive entries.
+        jobs_by_type = {}
+        for job in sorted(listed_jobs, key=lambda item: str(item.get("createTime") or ""), reverse=True):
+            report_type = str(job.get("reportTypeId") or "")
+            if report_type in set(targets.values()) and job.get("id") and report_type not in jobs_by_type:
+                jobs_by_type[report_type] = job
         for prefix, report_type in targets.items():
-            if not any(job.get("reportTypeId") == report_type for job in jobs):
+            if report_type not in jobs_by_type:
                 created = _reporting_request("POST", REPORTING + "jobs", body={
                     "reportTypeId": report_type, "name": "AutoClip Enhanced - " + report_type,
                 }).json()
                 if isinstance(created, dict) and created.get("id"):
-                    jobs.append(created)
+                    jobs_by_type[report_type] = created
+        jobs = list(jobs_by_type.values())
         recent = (datetime.now(timezone.utc) - timedelta(days=45)).isoformat(timespec="seconds").replace("+00:00", "Z")
         downloaded = []
         for job in jobs:
