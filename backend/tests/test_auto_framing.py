@@ -43,7 +43,7 @@ def test_both_window_shapes_share_one_face_detection_pass(monkeypatch):
     scans = []
     monkeypatch.setattr(framing, 'is_installed', lambda: True)
     monkeypatch.setattr(publish_export, '_probe', lambda _v: {'width': 1920, 'height': 1080})
-    monkeypatch.setattr(framing, 'scan_speakers', lambda _v, scenes: scans.append(1) or [{'shots': [(0.0, 10.0, [(1.0, .3), (5.0, .3)])], 'faces': 2, 'samples': 2} for _ in scenes])
+    monkeypatch.setattr(framing, 'scan_speakers', lambda _v, scenes: scans.append(1) or [{'shots': [(0.0, 10.0, [(1.0, .3), (5.0, .3)])], 'faces': 1, 'samples': 2} for _ in scenes])
     cache = {}
     for strategy_id in ('douyin', 'tiktok'):
         _, framed = jobs._apply_framing('p1', _value(), strategy_id, 'video.mp4', False, cache)
