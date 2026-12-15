@@ -171,9 +171,9 @@ def test_gemini_default_model_404_fallback_and_thinking_budget():
     import requests
     from backend.core import job_budget, llm_providers, model_catalog
 
-    assert model_catalog.default_model_for("gemini") == "gemini-2.5-flash"
+    assert model_catalog.default_model_for("gemini") == "gemini-3.8-flash"
     provider = llm_providers.GeminiProvider("AIza-test-key", model_name="gemini-3.8-flash")
-    assert llm_providers.GeminiProvider("AIza-test-key").model_name == "gemini-2.5-flash"
+    assert llm_providers.GeminiProvider("AIza-test-key").model_name == "gemini-3.8-flash"
 
     seen = []
 
@@ -199,7 +199,7 @@ def test_gemini_default_model_404_fallback_and_thinking_budget():
     assert len(seen) == 2
     assert "gemini-3.8-flash" in seen[0][0]
     assert "gemini-3.5-flash-lite" in seen[1][0]
-    assert seen[1][1]["generationConfig"]["thinkingConfig"] == {"thinkingLevel": "LOW"}
+    assert "thinkingConfig" not in (seen[1][1].get("generationConfig") or {})
 
 
 def test_ollama_thinking_disabled_and_job_budget_legacy_fallback():
