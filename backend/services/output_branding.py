@@ -398,7 +398,7 @@ def append_outro(source: Path, destination: Path, *, width: int, height: int, en
                 try:
                     _apply_channel_logo(source, logo_source, width, height)
                     content_source = logo_source
-                except (OSError, subprocess.SubprocessError, ValueError, KeyError) as logo_error:
+                except (OSError, subprocess.SubprocessError, ValueError, KeyError, RuntimeError) as logo_error:
                     logger.warning('Channel logo skipped: %s', type(logo_error).__name__)
             if enabled:
                 seconds = _append(content_source, partial, width, height)
