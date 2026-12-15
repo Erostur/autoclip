@@ -31,9 +31,9 @@ $hasPreviousRelease = ($LASTEXITCODE -eq 0 -and -not [string]::IsNullOrWhiteSpac
 if ($hasPreviousRelease) {
   Write-Host '==> 安装上一个正式版'
   gh release download $prev --repo $repo --pattern '*x64-setup.exe' --dir old --clobber
-  if ($LASTEXITCODE -ne 0) { throw "旧版 $prev 安ти kurulum paketi indirilemedi" }
+  if ($LASTEXITCODE -ne 0) { throw "旧版 $prev 安装包下载失败" }
   $old = Get-ChildItem old\*x64-setup.exe | Select-Object -First 1
-  if (-not $old) { throw "旧版 $prev için x64 kurulum dosyası bulunamadı" }
+  if (-not $old) { throw "旧版 $prev 未找到 x64 安装包" }
   $p = Start-Process $old.FullName -ArgumentList '/S' -Wait -PassThru
   if ($p.ExitCode -ne 0) { throw "旧版 $prev 安装失败: $($p.ExitCode)" }
   $install = Get-InstallDir
