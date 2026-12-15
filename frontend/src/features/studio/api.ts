@@ -238,5 +238,35 @@ signal); every HTTP answer (even a 500) is seen. */
   video: (pid: string, jid: string, download = false) => `${api.defaults.baseURL}/studio/${pid}/exports/${jid}/video${download ? '?download=true' : ''}`,
   cleanVideo: (pid: string, draftId: string, download = true) => `${api.defaults.baseURL}/studio/${encodeURIComponent(pid)}/drafts/${encodeURIComponent(draftId)}/clean-video${download ? '?download=true' : ''}`,
   draftSrt: (pid: string, draftId: string) => `${api.defaults.baseURL}/studio/${encodeURIComponent(pid)}/drafts/${encodeURIComponent(draftId)}/subtitles.srt`,
+  sessionReport: (pid: string): Promise<{
+    summary: { candidate_count: number; quality_approved_count: number; rendered_count: number; upload_count: number; upload_success_count: number; upload_failed_count: number };
+    warnings: string[];
+    rendering?: {
+      jobs?: { job_id: string; title: string; status: string; degraded_plain_render?: boolean; qa?: { checks?: { checker: string; outcome: string; bucket: string }[] } | null }[];
+      speaker_timelines?: { verified: boolean; trusted_coverage?: number; model?: string; start_sec?: number; end_sec?: number }[];
+    };
+  }> => api.get(`/studio/${encodeURIComponent(pid)}/session-report`),
+  youtubeDirectStatus: (): Promise<{ connected: boolean; upload_scope: boolean; needs_reconnect_for_upload: boolean; channel_id?: string }> =>
+    api.get('/publish/youtube-direct/status'),
+  beginYouTubeChannelConnection: (): Promise<{ id: string; url: string; code?: string }> =>
+    api.post('/replay-channels/youtube/connect', {}, { retry: false }),
+  pollYouTubeChannelConnection: (attempt: string): Promise<{ pending: boolean }> =>
+    api.post(`/replay-channels/youtube/connect/${encodeURIComponent(attempt)}`, {}, { retry: false }),
+  cancelYouTubeChannelConnection: (attempt: string): Promise<{ cancelled: boolean }> =>
+    api.delete(`/replay-channels/youtube/connect/${encodeURIComponent(attempt)}`, { retry: false }),
+  youtubeDirectCategories: (regionCode = 'TR'): Promise<{ categories: { id: string; title: string }[] }> =>
+    api.get('/publish/youtube-direct/categories', { params: { region_code: regionCode } }),
+  youtubeDirectCategorySuggestion: (pid: string, clipId: string): Promise<{
+    available: boolean; category_id?: string; category_name?: string; reason?: string; confidence?: number; requires_user_approval?: boolean;
+  }> => api.post(`/publish/youtube-direct/${encodeURIComponent(pid)}/clips/${encodeURIComponent(clipId)}/category-suggestion`),
+  startYouTubeDirectPublish: (pid: string, clipId: string, body: {
+    title: string; description: string; tags: string[]; category_id: string; category_approved: boolean;
+    privacy: 'public' | 'unlisted' | 'private'; subtitles?: boolean; title_card?: boolean;
+  }): Promise<{ job_id: string; status: string; progress: number }> =>
+    api.post(`/publish/youtube-direct/${encodeURIComponent(pid)}/clips/${encodeURIComponent(clipId)}`, body, { timeout: 0 }),
+  youtubeDirectPublishJob: (jobId: string): Promise<{
+    job_id: string; status: string; stage: string; progress: number; error?: string;
+    result?: { video_id: string; url: string; category_id: string; privacy: string };
+  }> => api.get(`/publish/youtube-direct/jobs/${encodeURIComponent(jobId)}`),
 }
 export { errorText, errorCode } from './errorText'

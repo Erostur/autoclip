@@ -8,7 +8,7 @@ import json
 import logging
 from pathlib import Path
 from typing import Dict, Any, Optional, List, Literal
-from fastapi import APIRouter, HTTPException, Depends, Body, Query
+from fastapi import APIRouter, HTTPException, Depends, Body, Query, UploadFile, File
 from pydantic import BaseModel, ConfigDict, Field, validator
 
 logger = logging.getLogger(__name__)
@@ -61,9 +61,96 @@ def get_output_branding():
     return output_branding.load_settings()
 
 
+@router.get('/output-branding/custom')
+def get_custom_output_branding():
+    return output_branding.get_custom_outro_info()
+
+
+@router.post('/output-branding/custom')
+async def upload_custom_output_branding(file: UploadFile = File(...)):
+    import tempfile
+    suffix = Path(file.filename or '').suffix.lower()
+    if suffix not in {'.mp4', '.mov', '.m4v', '.mkv', '.webm'}:
+        raise HTTPException(status_code=415, detail='MP4, MOV, M4V, MKV veya WebM video yükleyin.')
+    temporary = None
+    try:
+        with tempfile.NamedTemporaryFile(prefix='autoclip-outro-', suffix=suffix, delete=False) as handle:
+            temporary = Path(handle.name)
+            total = 0
+            while True:
+                chunk = await file.read(1024 * 1024)
+                if not chunk:
+                    break
+                total += len(chunk)
+                if total > 100 * 1024 * 1024:
+                    raise HTTPException(status_code=413, detail='Outro dosyası en fazla 100 MB olabilir.')
+                handle.write(chunk)
+        return output_branding.install_custom_outro(temporary)
+    except HTTPException:
+        raise
+    except ValueError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
+    finally:
+        await file.close()
+        if temporary is not None:
+            temporary.unlink(missing_ok=True)
+
+
+@router.delete('/output-branding/custom')
+def delete_custom_output_branding():
+    output_branding.remove_custom_outro()
+    return output_branding.get_custom_outro_info()
+
+
+@router.get('/output-branding/logo')
+def get_output_branding_logo():
+    return output_branding.get_custom_logo_info()
+
+
+@router.post('/output-branding/logo')
+async def upload_output_branding_logo(file: UploadFile = File(...)):
+    import tempfile
+    suffix = Path(file.filename or '').suffix.lower()
+    if suffix not in {'.png', '.jpg', '.jpeg', '.webp'}:
+        raise HTTPException(status_code=415, detail='Logo PNG, JPG veya WebP olmalı.')
+    temporary = None
+    try:
+        with tempfile.NamedTemporaryFile(prefix='autoclip-logo-', suffix=suffix, delete=False) as handle:
+            temporary = Path(handle.name)
+            total = 0
+            while True:
+                chunk = await file.read(1024 * 1024)
+                if not chunk:
+                    break
+                total += len(chunk)
+                if total > 10 * 1024 * 1024:
+                    raise HTTPException(status_code=413, detail='Logo dosyası en fazla 10 MB olabilir.')
+                handle.write(chunk)
+        return output_branding.install_custom_logo(temporary)
+    except HTTPException:
+        raise
+    except ValueError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
+    finally:
+        await file.close()
+        if temporary is not None:
+            temporary.unlink(missing_ok=True)
+
+
+@router.delete('/output-branding/logo')
+def delete_output_branding_logo():
+    output_branding.remove_custom_logo()
+    return output_branding.get_custom_logo_info()
+
+
 @router.put('/output-branding')
-def set_output_branding(body: output_branding.BrandingSettings):
-    return output_branding.save_settings(body)
+def set_output_branding(body: Dict[str, Any] = Body(...)):
+    current = output_branding.load_settings().model_dump()
+    try:
+        settings = output_branding.BrandingSettings.model_validate({**current, **body})
+        return output_branding.save_settings(settings)
+    except Exception as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
 
 
 @router.get('/output-captions')
@@ -121,6 +208,12 @@ def put_ai_models(body: ModelSettingsUpdate):
     try:
         saved = ai_models.save(body, edited_fields=body.edited_fields)
         from backend.core import quota_precheck
+        from backend.core.llm_concurrency import set_user_limit
+
+        set_user_limit(
+            saved.get('llm_max_concurrency', 4),
+            revision=saved.get('revision'),
+        )
         quota_precheck.clear_cache()
         return saved
     except ai_models.SettingsConflict as exc:

@@ -21,6 +21,9 @@ class ProviderFailure(RuntimeError):
 @pytest.fixture
 def one_pass(tmp_path, monkeypatch):
     from backend.pipeline import step3_scoring
+    from backend.services import shorts_packaging
+    # This suite measures editorial selection retries, not the separate SEO enrichment pass.
+    monkeypatch.setattr(shorts_packaging, 'enrich_selected_clips', lambda *args, **kwargs: {'applied': False})
     srt = tmp_path / 'input.srt'
     srt.write_text('1\n00:00:00,000 --> 00:01:00,000\n一段完整的观点。\n', encoding='utf-8')
     monkeypatch.setattr(pipeline, 'emit_progress', lambda *a, **k: None)

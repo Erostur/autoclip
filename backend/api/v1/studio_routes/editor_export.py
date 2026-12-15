@@ -171,7 +171,7 @@ def rewrite(project_id: str, body: RewriteRequest, db: Session = Depends(get_db)
 def hook_variants(project_id: str, body: Draft, db: Session = Depends(get_db)):
     """Generate 3 orthogonal opening hook headlines + grounded highlight lead-in candidates. Pure analysis."""
     s = _studio()
-    s._require_feature("studio_hook_studio_v1", "开场实验室暂未开启")
+    # Hook Studio is a core editing feature; it is no longer hidden behind an experiment flag.
     from backend.pipeline.quality import to_seconds
     from backend.services.publish_export import _load_srt_entries
     from backend.services.studio import hooks
@@ -643,13 +643,27 @@ def _export_download_headers(title: str | None, job_id: str, *, clean_source: bo
 
 def _render_clean_source_mp4(source_video, scenes: list[Scene], dest) -> None:
     """Fast direct-cut of source scenes without templates, overlays, or burned subtitles (#999)."""
+    import errno
     import os
+    import shutil
     import tempfile
     from pathlib import Path
+    from backend.core import project_cancellation
     from backend.utils.ffmpeg_utils import get_ffmpeg_path
 
     dest_path = Path(dest)
     dest_path.parent.mkdir(parents=True, exist_ok=True)
+    # Pre-render disk guard (Wave 6 P1-4): fail fast with ENOSPC before invoking FFmpeg.
+    total_dur = sum(max(0.1, float(sc.end) - float(sc.start)) for sc in scenes)
+    min_free = max(200 * 1024 * 1024, int(total_dur * 2 * 1024 * 1024))
+    try:
+        free_bytes = int(shutil.disk_usage(dest_path.parent).free)
+    except OSError:
+        free_bytes = min_free
+    if free_bytes < min_free:
+        free_mb = max(0, free_bytes // (1024 * 1024))
+        req_mb = max(1, min_free // (1024 * 1024))
+        raise OSError(errno.ENOSPC, f"磁盘可用空间不足（剩余约 {free_mb} MB，至少需要 {req_mb} MB），请清理磁盘空间后重试。")
     part_path = dest_path.with_name(f"{dest_path.stem}.{uuid.uuid4().hex}.part.mp4")
     ffmpeg = get_ffmpeg_path()
 
@@ -668,7 +682,7 @@ def _render_clean_source_mp4(source_video, scenes: list[Scene], dest) -> None:
                 "-movflags", "+faststart",
                 str(part_path),
             ]
-            subprocess.run(cmd, check=True, capture_output=True, timeout=180)
+            project_cancellation.run(cmd, check=True, capture_output=True, timeout=180, progress_path=part_path)
         else:
             with tempfile.TemporaryDirectory(prefix="ac-clean-cut-") as tmp:
                 tmp_dir = Path(tmp)
@@ -686,7 +700,7 @@ def _render_clean_source_mp4(source_video, scenes: list[Scene], dest) -> None:
                         "-c:a", "aac", "-b:a", "128k",
                         str(seg),
                     ]
-                    subprocess.run(cmd, check=True, capture_output=True, timeout=180)
+                    project_cancellation.run(cmd, check=True, capture_output=True, timeout=180, progress_path=seg)
                     escaped = seg.as_posix().replace("'", "'\\''")
                     listing_lines.append(f"file '{escaped}'\n")
                 listing = tmp_dir / "concat.txt"
@@ -697,7 +711,7 @@ def _render_clean_source_mp4(source_video, scenes: list[Scene], dest) -> None:
                     "-c", "copy", "-movflags", "+faststart",
                     str(part_path),
                 ]
-                subprocess.run(concat_cmd, check=True, capture_output=True, timeout=180)
+                project_cancellation.run(concat_cmd, check=True, capture_output=True, timeout=180, progress_path=part_path)
         os.replace(part_path, dest_path)
     finally:
         if part_path.exists():

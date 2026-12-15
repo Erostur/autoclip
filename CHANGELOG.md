@@ -9,6 +9,68 @@
 
 _（本周尚无改动）_
 
+## [1.7.5] - 2026-12-13
+
+### 要点
+
+#### English
+- **Unified Publish Studio, Global Calendar & Smart Batch Scheduler (`#1116`, `#1118`, `#1120`–`#1122`, `#1125`, `#1127`–`#1129`)**: launched the unified 55/45 Publish Composer, global interactive Publish Calendar with detail drawer, `PlatformCapabilityContract` / `PublishJobRunner`, smart batch scheduling (`/publish/records` & `/batch-schedule`), fail-closed private-publish guard blocking private Upload-Post submissions to X (`#1116`), segmented top header navigation, fixed Export MP4 CTA, Calm Premium AntD selects, reauth shortcut, and equal-height redesigned Home project cards with live cancel action
+- **Wave 6 Reliability Hardening & Live Bug Fixes (`#1097`, `#1100`, `#1105`, `#1110`, `#1113`–`#1115`)**: isolated Windows Whisper worker with priority/OMP thread cap, heartbeat, and stderr capture plus bounded SQLite `QueuePool` WAL (`#1115`); landed Wave 6 P0 4-shot fixes (Windows watchdog/exit marker, `timeline_empty`, vision/analyze rescue, ASR/SenseVoice, `#1113`) and P1 live fixes (`#1111` Latin cover glyphs, download 404 UX, SQLite AM retry, render disk guard, `#1103`/`#1098` captions, `#1114`); packaged `gsap.min.js` + Windows Chrome/Edge discovery (`#1110`), fixed Japanese caption overlap on Douyin (`#1091`/`#1097`), and cleaned up Sentry noise & screening disk preflight (`#1100`, `#1105`)
+- **Global LLM Concurrency, Resumable Shard Cache & Persian (`fa`) UI (`#979`, `#1048`)**: added provider-scoped admission control across text and vision inference without blocking validation probes, safe caps for Gemini and local models, live 1–8 cloud concurrency settings, resumable transcript window caching (`#1048`), and full Persian (`fa`) UI translation (`#979`)
+- **Architecture Slimming, Package Distribution & Labs Polish (`#1090`, `#1106`, `#1117`, `#1119`)**: retired legacy AutoMotion v8/v10 engines (net `-29,054` lines) with packaged offline asset integrity guard (`#1117`), converged `AnalysisRecoveryPolicy` & shared LLM/vision retry helpers (`#1119`), added Homebrew Cask & WinGet 1.6.0 distribution manifests (`#1106`), and landed Sprint 1 AutoMotion blind-test fixes behind Labs (`#1090`)
+
+#### 中文
+- **全新统一发布台、全局发布日历、智能批量排期与首页卡片重设计（`#1116`、`#1118`、`#1120`–`#1122`、`#1125`、`#1127`–`#1129`）**：上线 55/45 统一发布编排台、全局交互式发布日历与详情抽屉、统一平台能力契约（`PlatformCapabilityContract`）与 `PublishJobRunner`、批量排期接口（`/publish/records` & `/batch-schedule`）、针对 X 平台的私密发布 Fail-Closed 拦截（`#1116`）、顶部分段导航、固定「导出 MP4」主按钮、Calm Premium 下拉控件与重新授权快捷入口，并重设计首页等高处理中项目卡片与取消操作
+- **Wave 6 稳定性冲刺与线上 P0/P1 修复（`#1097`、`#1100`、`#1105`、`#1110`、`#1113`–`#1115`）**：落地 Windows Whisper 子进程隔离（优先级/OMP 线程封顶/心跳/stderr 采集）与有界 SQLite `QueuePool` WAL（`#1115`）；交付 Wave 6 P0 四连修（Windows 看门狗与退出标记、`timeline_empty`、视觉/分析救援、ASR/SenseVoice，`#1113`）及 5 项线上 P1 修复（`#1111` 封面拉丁字形、下载 404 引导、SQLite 重试、渲染磁盘预检、`#1103`/`#1098` 字幕，`#1114`）；打包 `gsap.min.js` 与 Windows Chrome/Edge 自动探测（`#1110`）、修复抖音日语字幕重叠（`#1091`/`#1097`）并完成 Sentry 降噪与筛选前磁盘预检（`#1100`、`#1105`）
+- **全局 LLM 并发闸门、分片断点缓存与波斯语（`fa`）界面（`#979`、`#1048`）**：新增按 provider 隔离的文字与视觉推理并发准入控制（不阻塞验证探针），对 Gemini 和本地模型实施安全封顶，支持 1–8 云端并发热生效与中断后已验证字幕窗口续跑（`#1048`），并新增完整波斯语（`fa`）界面翻译（`#979`）
+- **架构大瘦身、包管理器分发清单与 Labs 打磨（`#1090`、`#1106`、`#1117`、`#1119`）**：彻底退役废弃 AutoMotion v8/v10 引擎（净删 29,054 行）并新增打包离线资产完整性校验（`#1117`）；收敛 `AnalysisRecoveryPolicy` 与统一 LLM/视觉重试助手（`#1119`）；新增 Homebrew Cask 与 WinGet 1.6.0 分发清单及自动化测试（`#1106`），并在默认关闭的 Labs 下合入 AutoMotion 盲测修复（`#1090`）
+
+### Fixes & Improvements
+
+- **Unified Publish Studio, Calendar & Batch Scheduler (PR #1116, #1118, #1120–#1122, #1125, #1127–#1129)**: Added `PlatformCapabilityContract`, `PublishJobRunner`, `/publish/records`, and `/batch-schedule` (`#1118`); interactive global Publish Calendar & detail drawer (`#1120`); unified 55/45 Publish Composer & Studio batch scheduler (`#1121`); fail-closed private Upload-Post guard for X (`#1116`); Calm Premium AntD selects, segmented header nav, fixed Export MP4 CTA, responsive batch footer, 2×2 domestic grid, equal-height processing Home cards with cancel action, first-time-user copy polish, reauth shortcut, and `toFixed` crash guard (`#1122`, `#1125`, `#1127`–`#1129`).
+- **Wave 6 Reliability & Live Bug Fixes (PR #1097, #1100, #1105, #1110, #1113–#1115)**: Hardened isolated Windows Whisper worker (priority/OMP cap/heartbeat/stderr) & bounded SQLite `QueuePool` (`#1115`); fixed Windows watchdog/exit marker, `timeline_empty`, vision/analyze rescue, and ASR/SenseVoice fallback (`#1113`); fixed `#1111` Latin cover glyphs, download 404 UX, SQLite AM retry, render disk guard, and `#1103`/`#1098` captions (`#1114`); packaged `gsap.min.js` + Windows Chrome/Edge discovery (`#1110`); fixed Japanese caption overlap on Douyin (`#1091`/`#1097`); silenced expected Bilibili SSL, model download network, and SenseVoice fallback Sentry noise with screening disk preflight (`#1100`, `#1105`).
+- **Global LLM Concurrency, Shard Cache & Persian (`fa`) Locale (PR #979, #1048)**: Added provider-scoped admission control across text & vision inference with 1–8 live cloud concurrency and resumable transcript shard cache (`#1048`), plus Persian (`fa`) UI localization (`#979`).
+- **Slim Architecture, Package Managers & Labs AutoMotion (PR #1090, #1106, #1117, #1119)**: Retired legacy AutoMotion v8/v10 engines (`-29,054` lines) with packaged offline asset integrity guard (`#1117`); converged `AnalysisRecoveryPolicy` and shared LLM/vision retry helpers (`#1119`); added Homebrew Cask & WinGet 1.6.0 manifests (`#1106`); landed Sprint 1 PiP 9:16 split & burned-caption guard behind Labs (`#1090`).
+
+### 修复与改进
+
+- **统一发布台、全局发布日历与批量排期（PR #1116、#1118、#1120–#1122、#1125、#1127–#1129）**：新增统一平台能力契约、`PublishJobRunner`、`/publish/records` 与 `/batch-schedule`（`#1118`）、全局交互式发布日历与详情抽屉（`#1120`）、55/45 统一发布编排台与批量排期（`#1121`）、针对 X 的私密发布 Fail-Closed 拦截（`#1116`）；全面打磨 Calm Premium 选择器、顶部分段导航、固定导出 MP4 主按钮、国内 2×2 网格、首页等高处理中项目卡片与取消按钮、新手文案、重新授权快捷入口及 `toFixed` 防崩保护（`#1122`、`#1125`、`#1127`–`#1129`）。
+- **Wave 6 稳定性加固与线上修复（PR #1097、#1100、#1105、#1110、#1113–#1115）**：加固 Windows Whisper 隔离工作进程（优先级/OMP 封顶/心跳/stderr）与有界 SQLite `QueuePool`（`#1115`）；修复 Windows 看门狗与退出标记、`timeline_empty`、视觉/分析救援与 ASR/SenseVoice（`#1113`）；修复 `#1111` 封面拉丁字形、下载 404 引导、SQLite 重试、渲染磁盘守卫与 `#1103`/`#1098` 字幕（`#1114`）；打包 `gsap.min.js` 与 Windows Chrome/Edge 自动探测（`#1110`）；修复抖音日语字幕重叠（`#1091`/`#1097`）；清理 B 站 SSL、模型下载网络与 SenseVoice 回退 Sentry 噪音并新增筛选前磁盘预检（`#1100`、`#1105`）。
+- **全局 LLM 并发、分片断点缓存与波斯语界面（PR #979、#1048）**：落地按 provider 隔离的文字/视觉推理并发闸门、1–8 云端并发热生效与分片断点续跑缓存（`#1048`），新增波斯语（`fa`）UI 翻译（`#979`）。
+- **架构瘦身、包管理器清单与 Labs 优化（PR #1090、#1106、#1117、#1119）**：退役废弃 AutoMotion v8/v10 引擎（净减 29,054 行）并新增打包离线资产校验（`#1117`）；收敛 `AnalysisRecoveryPolicy` 与统一重试助手（`#1119`）；新增 Homebrew Cask 与 WinGet 1.6.0 分发清单（`#1106`）；在 Labs 下合入 AutoMotion PiP 9:16 分屏与防重烧字幕修复（`#1090`）。
+
+## [1.7.4] - 2026-12-11
+
+### 要点
+
+#### English
+- **99% Success Rate Waves 4 & 5 Hardening (`#1051`, `#1052`, `#1055`, `#1056`, `#1058`, `#1080`–`#1084`)**: offloaded blocking sync calls in async routes to keep `/health` responsive (`PYTHON-FASTAPI-5Z`, `#1058`); added intake `disk_full` HTTP 507, cloner guards, ETA overflow root fix (`#1051`), visual-first & transient subtitle `local_quick_cut` rescue (`#1052`, `#1080`), HTTP 413 oversized-window halving (`#1055`), `yt-dlp` MKV/single-stream remux recovery & macOS `Resources` ffmpeg path fix (`#1081`), `ffmpeg` progress-heartbeat timeout extension & render-phase auto-resume (`#1082`), SenseVoice `RuntimeError` fallback to `whisper_local` (`#1083`), Windows self-pipe loopback startup retry (`#1084`), and `editorial_serif` CJK / subtitle burn recovery (`#1039`, `#1056`)
+- **Zero-Modal Smart Range Picker & Live Home Progress (`#1061`, `#1062`, `#1074`)**: added an inline Smart Range Picker supporting URL `?t=` timestamps, video chapters, 12-frame filmstrip thumbnails, aspect-ratio bubbles, and URL preview range deduplication; surfaced live progress bars, current stages, and ETAs directly on in-progress Home project cards
+- **Calm Premium UI Craft & 1-Click Settings (`#1045`, `#1063`, `#1069`, `#1070`, `#1076`, `#1077`)**: rolled out page-level loading skeletons, shared-axis transitions, unified `Dialog` migration, top-right Calm Stacked Toast (`acToast`) with inline copy micro-feedback, 2-line provider choice card clamping with tooltips (`#1076`), and 1-click AI provider switching in Settings
+- **Community Fixes, MiniMax M4, AutoMotion v11 Labs & Slim Waves 21–31 (`#1020`, `#1040`, `#1043`, `#1050`, `#1053`, `#1054`, `#1059`, `#1060`, `#1064`, `#1067`, `#1068`, `#1071`, `#1073`, `#1075`, `#1078`, `#1085`–`#1088`)**: added MiniMax M4 transcript & vision support (`#1020` by `@octo-patch`), preserved wrapped lines in single-language SRT cues (`#1043` by `@agerescue`), skipped zero-length (`start == end`) ASR cues (`#1087` by `@myml`), enabled `.ts` / `.mts` / `.m2ts` MPEG-TS uploads on project import (`#1088` by `@myml`); integrated fail-closed AutoMotion v11 behind Labs (`#1040`), upgraded macOS notarization to `notarytool submit --no-wait` with resilient status polling (`#1054`), updated macOS notarized release docs (`#1050`) and CogFoundry sponsor listing (`#1067`), and modularized core pipelines across Slim Waves 21–31
+
+#### 中文
+- **99% 成功率 Wave 4 & Wave 5 全链路加固（`#1051`、`#1052`、`#1055`、`#1056`、`#1058`、`#1080`–`#1084`）**：将异步路由中的阻塞同步调用卸载到线程池以保持 `/health` 持续响应（`PYTHON-FASTAPI-5Z`，`#1058`）；落地导入磁盘不足 507 预检、克隆器并发保护与 ETA 溢出根治（`#1051`）、视觉优先与字幕分析瞬断 `local_quick_cut` 草稿挽救（`#1052`、`#1080`）、HTTP 413 大窗口递归对半切分（`#1055`）、`yt-dlp` 混流失败 MKV/单流恢复与 macOS `Resources` 路径修复（`#1081`）、`ffmpeg` 进度心跳续时与渲染阶段断点续跑（`#1082`）、SenseVoice 异常自动回退 `whisper_local`（`#1083`）、Windows 自管道回环启动重试（`#1084`）以及 `editorial_serif` 中文字体与字幕烧录一致性修复（`#1039`、`#1056`）
+- **零弹窗内联 Smart Range Picker 与首页实时进度卡（`#1061`、`#1062`、`#1074`）**：新增三态零弹窗内联片段区间选择器，原生支持 URL `?t=` 时间戳、章节、12 帧胶片缩略图条、比例气泡与重复区间去重；首页进行中的项目卡片直接内联展示实时进度条、当前阶段与预计剩余时间
+- **全站 Calm Premium 视觉动效打磨与设置页一键切服务商（`#1045`、`#1063`、`#1069`、`#1070`、`#1076`、`#1077`）**：统一全站页面级骨架屏、共享轴切换动效、原生 `Dialog` 迁移、右上角 Calm Stacked Toast（`acToast`）与内联复制微反馈、服务商选择卡片描述 2 行截断 + Tooltip（`#1076`），并在设置页支持一键切换 AI 服务商与浅色模式表单优化
+- **社区贡献修复、MiniMax M4、AutoMotion v11 实验室与 Slim Waves 21–31（`#1020`、`#1040`、`#1043`、`#1050`、`#1053`、`#1054`、`#1059`、`#1060`、`#1064`、`#1067`、`#1068`、`#1071`、`#1073`、`#1075`、`#1078`、`#1085`–`#1088`）**：新增 MiniMax M4 文本与视觉模型支持（`#1020`，`@octo-patch`）、修复单语换行 SRT 被误拆双语导致丢第二行（`#1043`，`@agerescue`）、跳过 `start == end` 零长 ASR 字幕防整块转写失败（`#1087`，`@myml`）、项目导入接口支持 `.ts` / `.mts` / `.m2ts` MPEG-TS 视频上传（`#1088`，`@myml`）；在默认关闭的 Labs 下集成 AutoMotion v11 主链路（`#1040`），macOS 公证升级为 `notarytool submit --no-wait` + 抗 `-1001` 状态轮询（`#1054`），更新 macOS 公证发布说明（`#1050`）与 CogFoundry 赞助位（`#1067`），并完成 Slim Waves 21–31 后端核心引擎模块化拆分
+
+### Fixes & Improvements
+
+- **99% Reliability Wave 4 (PR #1051, #1052, #1055, #1056, #1058)**: Added intake `disk_full` HTTP 507 guard, cloner guards, and ETA overflow fix (`#1051`); Visual-First `local_quick_cut` rescue and `cover_frame` 429 circuit breaker (`#1052`); prevented retrying HTTP 413 as `rate_limited` with deep oversized-window halving (`#1055`); fixed cover title, explicit subtitle burn recovery, and `editorial_serif` CJK parity (`#1039`, `#1056`); offloaded blocking sync calls in async routes to eliminate `/health` watchdog stalls (`PYTHON-FASTAPI-5Z`, `#1058`).
+- **99% Reliability Wave 5 (PR #1080–#1084)**: Salvaged `local_quick_cut` drafts on transient subtitle ANALYZE failures (`#1080`); recovered `yt-dlp` remux failures via MKV/single-stream and fixed macOS `Resources` ffmpeg path (`#1081`); added `ffmpeg` progress-heartbeat timeout extension and render-phase auto-resume (`#1082`); fell back SenseVoice `RuntimeError` to `whisper_local` and classified network model download errors (`#1083`); retried Windows self-pipe loopback startup with `SelectorEventLoopPolicy` fallback (`#1084`).
+- **Community Contributions & Model Expansion (PR #1020, #1043, #1076, #1087, #1088)**: Added MiniMax M4 transcript and frame analysis support (`#1020`, thanks `@octo-patch`); kept wrapped lines of single-language SRT cues instead of dropping the second line (`#1043`, thanks `@agerescue`); clamped provider choice card descriptions to 2 lines with ellipsis and tooltip (`#1076`); skipped zero-length (`start == end`) ASR cues instead of failing the chunk (`#1087`, thanks `@myml`); accepted `.ts` / `.mts` / `.m2ts` MPEG-TS uploads on the project import route (`#1088`, thanks `@myml`).
+- **Smart Range Picker, Live Home Progress & Calm UI Craft (PR #1045, #1061–#1063, #1069, #1070, #1074, #1077)**: Delivered zero-modal Smart Range Picker with 12-frame filmstrip thumbnails, chapters, `?t=`, aspect-ratio bubble, and UrlPreview range deduplication (`#1062`, `#1074`); inline live progress bar, stage & ETA on Home cards (`#1061`); Calm Premium skeletons, shared-axis motion, Dialog migration, and top-right `acToast` (`#1063`, `#1069`, `#1070`, `#1077`); Settings 1-click provider switching and OBS/light-mode cleanup (`#1045`).
+- **AutoMotion v11 Labs, macOS Notarization & Slim Waves 21–31 (PR #1040, #1050, #1053, #1054, #1059, #1060, #1064, #1067, #1068, #1071, #1073, #1075, #1078, #1085, #1086)**: Integrated AutoMotion v11 behind fail-closed Labs (`#1040`); upgraded macOS notarization to `--no-wait` with resilient status polling (`#1054`); documented macOS Apple Developer ID notarization (`#1050`) and CogFoundry sponsor (`#1067`); modularized `chatgpt_siwc`, `llm_manager`, `sentry_setup`, `llm_emit`, `nle_export`, `llm_stream`, `legacy_migration`, `discourse_index`, `cover_brief`, `image_providers`, `cli`, `mcp_server`, `overlay_fill`, `render`, `cloner`, `stage4_compositor`, `stage1_profiler`, `pipeline`, `closure_verifier`, `game_highlights`, `import_queue`, and `intelligence`.
+
+### 修复与改进
+
+- **99% 成功率 Wave 4（PR #1051、#1052、#1055、#1056、#1058）**：新增导入 `disk_full` HTTP 507、克隆器防错与 ETA 溢出根治（`#1051`）；视觉优先 `local_quick_cut` 救援与封面 429 熔断（`#1052`）；HTTP 413 停止误判限流并递归对半切窗（`#1055`）；修复封面标题、显式字幕烧录恢复与 `editorial_serif` 中文字体一致性（`#1039`、`#1056`）；卸载异步路由中的同步阻塞调用以根治 `/health` 看门狗超时（`PYTHON-FASTAPI-5Z`，`#1058`）。
+- **99% 成功率 Wave 5（PR #1080–#1084）**：字幕分析瞬时失败时挽救 `local_quick_cut` 草稿（`#1080`）；`yt-dlp` 混流失败改走 MKV/单流恢复并修复 macOS `Resources` 下 `ffmpeg` 路径（`#1081`）；新增 `ffmpeg` 进度心跳续时与渲染阶段自动续跑（`#1082`）；SenseVoice `RuntimeError` 自动回退 `whisper_local` 并细化模型下载网络错误分类（`#1083`）；Windows 自管道回环启动重试与 `SelectorEventLoopPolicy` 兜底（`#1084`）。
+- **社区贡献修复与模型扩展（PR #1020、#1043、#1076、#1087、#1088）**：新增 MiniMax M4 文本与视觉模型支持（`#1020`，感谢 `@octo-patch`）；修复单语换行 SRT 被误拆双语导致丢第二行（`#1043`，感谢 `@agerescue`）；服务商选择卡片描述 2 行截断并支持 Tooltip（`#1076`）；跳过 `start == end` 零长 ASR 字幕防整块转写失败（`#1087`，感谢 `@myml`）；项目导入接口支持 `.ts` / `.mts` / `.m2ts` MPEG-TS 视频上传（`#1088`，感谢 `@myml`）。
+- **Smart Range Picker、首页实时进度与 Calm UI 打磨（PR #1045、#1061–#1063、#1069、#1070、#1074、#1077）**：上线零弹窗 Smart Range Picker（URL `?t=`、章节、12 帧胶片缩略图条、比例气泡与预览区间去重，`#1062`、`#1074`）、首页卡片实时进度条/阶段/ETA（`#1061`）、全站骨架屏/共享轴动效/`Dialog` 统一与右上角 `acToast`（`#1063`、`#1069`、`#1070`、`#1077`）以及设置页一键切服务商与表单优化（`#1045`）。
+- **AutoMotion v11 Labs、macOS 公证抗断联与 Slim Waves 21–31（PR #1040、#1050、#1053、#1054、#1059、#1060、#1064、#1067、#1068、#1071、#1073、#1075、#1078、#1085、#1086）**：在默认关闭的 Labs 下接入 AutoMotion v11 主链路（`#1040`）；macOS 公证升级为 `--no-wait` 抗网络抖动轮询（`#1054`）；更新 macOS 公证发版说明（`#1050`）与 CogFoundry 赞助位（`#1067`）；完成 11 批核心后端与 Studio 模块拆分。
+
 ## [1.7.3] - 2026-12-10
 
 ### 要点
@@ -1175,7 +1237,9 @@ _（本周尚无改动）_
 
 ### 链接
 
-- [Unreleased]: https://github.com/zhouxiaoka/autoclip/compare/v1.7.3...HEAD
+- [Unreleased]: https://github.com/zhouxiaoka/autoclip/compare/v1.7.5...HEAD
+- [1.7.5]: https://github.com/zhouxiaoka/autoclip/compare/v1.7.4...v1.7.5
+- [1.7.4]: https://github.com/zhouxiaoka/autoclip/compare/v1.7.3...v1.7.4
 - [1.7.3]: https://github.com/zhouxiaoka/autoclip/compare/v1.7.2...v1.7.3
 - [1.7.2]: https://github.com/zhouxiaoka/autoclip/compare/v1.7.1...v1.7.2
 - [1.7.1]: https://github.com/zhouxiaoka/autoclip/compare/v1.6.9...v1.7.1

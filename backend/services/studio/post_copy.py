@@ -57,14 +57,20 @@ TAG_CHARS = 20
 POST_COPY_BUDGET_SEC = 120
 
 PROMPT = (
-    '你是短视频运营编辑。根据这段视频的字幕 lines 与参考标题 title_hint，为 platforms 里的每个平台写发布文案。'
+    '你是短视频运营与 YouTube SEO 编辑。根据 lines（真实字幕）、title_hint、opening_hook、factual_intro_context 和 research_context，为 platforms 写发布文案。'
     'rules 给出每个平台的语言、标题字数上限、描述字数上限、话题数量与风格。'
-    '要求：忠于原文，不编造事实和数据，不夸大；标题与描述用该平台要求的语言；tags 是不带 # 的话题词，具体到人物、领域或观点，'
-    '不要「干货」「必看」这类泛词；source 是已知素材出处（节目或频道名）。'
-    'source 为空时不写出处、节目名、频道名，不用空括号占位，也不根据人物或话题猜测；'
-    '人物身份和经历只用 lines 中明确给出的事实，不根据 title_hint 补充身份。'
+    '标题要优先使用开场 hook 的悬念/反差/结果角度，但必须忠于原文；描述首句应直接交代看点，不能写空泛引流语。'
+    'research_context 可能包含频道自身近期 Analytics、真实带来观看的 YouTube 搜索词、Reporting API 每日批量报告，以及近 30 天高观看公开视频和评论。'
+    '频道自身搜索词只代表该频道已有流量来源，不等于全站搜索量；不得将其描述为全站热度或搜索量。'
+    '只在证据与当前 lines 明确同一人物/节目/事件时借鉴竞争视频标题结构和观众关注点；不要把其他视频的人名、节目、事件带进来。'
+    'views/likes/comments 是观察到的公开数据，不是搜索量；不得声称搜索量、热度趋势或排名，除非输入中有可验证数据。'
+    '忠于原文，不编造事实、日期、身份或数据，不夸大；tags 是不带 # 的话题词，具体到人物、节目、事件和观点。'
+    'source 为空时不写出处、节目名、频道名，不用空括号占位，也不根据人物或话题猜测；人物身份只用 lines 中明确给出的事实。'
     'source 为空时 tags 只使用 lines 中出现的原词，不翻译或猜测人物、公司名称；可以少于建议数量。'
-    '只返回 JSON：{"posts":{"平台id":{"title":"...","description":"...","tags":["..."]}}}'
+    '另外返回 search_queries（最多 8 条由人物/节目/事件构成的自然搜索短语）、entities（仅字幕明确出现的实体）、hashtags（不带 #，最多 8 条）。'
+    'YouTube Shorts 的 hashtags 保留最多 3 个字幕相关主题标签，并补充 youtube、keşfet、short、viral 这四个通用发现标签；不得承诺 viral 效果。'
+    'search_queries/entities/hashtags 必须能在 lines 中找到依据；不要声称搜索量或热度。'
+    '只返回 JSON：{"posts":{"平台id":{"title":"...","description":"...","tags":["..."],"search_queries":["..."],"entities":["..."],"hashtags":["..."]}}}'
 )
 
 
@@ -81,6 +87,30 @@ def _fit(text: str, limit: int) -> str:
     stops = [cut.rfind(mark) for mark in '。！？!?.；;，, ']
     best = max(stops)
     return (cut[:best + 1] if best >= limit * 0.6 else cut).rstrip('，,;； ')
+
+
+def _grounded_phrases(raw: Any, evidence: str, limit: int = 8) -> list[str]:
+    """Keep only search phrases/entities whose meaningful terms occur in source subtitles."""
+    source = {w.casefold() for w in re.findall(r'[^\W_]+', unicodedata.normalize('NFKC', evidence or ''))}
+    stop = {'bir', 'bu', 'şu', 've', 'ile', 'ama', 'için', 'gibi', 'daha', 'çok', 'the', 'and', 'for', 'with', 'that', 'this', 'son', 'yeni', 'bugün'}
+    out, seen = [], set()
+    for value in raw if isinstance(raw, list) else []:
+        phrase = _clean(value)
+        normalized = re.sub(r'(?<=[a-zçğıöşü])(?=[A-ZÇĞİÖŞÜ])', ' ', phrase)
+        words = [w.casefold() for w in re.findall(r'[^\W_]+', normalized) if len(w) >= 3 and w.casefold() not in stop]
+        unique = set(words)
+        if not phrase or not unique:
+            continue
+        matched = len(unique & source)
+        if matched < 1 or matched / len(unique) < 0.60:
+            continue
+        key = phrase.casefold()
+        if key not in seen:
+            seen.add(key)
+            out.append(phrase.lstrip('#'))
+            if len(out) >= limit:
+                break
+    return out
 
 
 def _tags(raw: Any, rules: PostRules, *, evidence: str | None = None) -> list[str]:
@@ -215,6 +245,7 @@ def _rejection_reason(error: BaseException, fallback_reason: str) -> str:
 
 
 def build_posts(title: str, lines: list[str], platforms: list[str], *, source: str = '',
+                hook: str = '', intro_text: str = '', research_context: dict[str, Any] | None = None,
                 burned_language: str | None = None,
                 requested_language: str | None = None,
                 ui_locale: str | None = None,
@@ -235,6 +266,24 @@ def build_posts(title: str, lines: list[str], platforms: list[str], *, source: s
         for p in platforms
     }
     posts = {platform: fallback(title, platform, language=platform_languages[platform]) for platform in platforms}
+    research = research_context or {}
+    analytics = research.get('channel_analytics') if isinstance(research.get('channel_analytics'), dict) else {}
+    competitors = research.get('competitor_research') if isinstance(research.get('competitor_research'), dict) else {}
+    owned_search = analytics.get('youtube_search_terms') if isinstance(analytics.get('youtube_search_terms'), dict) else {}
+    reporting_archive = analytics.get('reporting_archive') if isinstance(analytics.get('reporting_archive'), dict) else {}
+    research_summary = {
+        'channel_analytics_available': bool(analytics.get('available')),
+        'competitor_research_available': bool(competitors.get('available')),
+        'competitor_video_count': len(competitors.get('videos') or []),
+        'sampled_comment_count': sum(len(item.get('top_comments') or []) for item in (competitors.get('videos') or []) if isinstance(item, dict)),
+        'owned_search_term_count': len((owned_search.get('terms') or [])),
+        'reporting_archive_available': bool(reporting_archive.get('available')),
+        'daily_reports_archived': int(reporting_archive.get('archived_reports') or 0),
+        'search_volume': 'not_measured',
+    }
+    if research_context is not None:
+        for post in posts.values():
+            post['seo_research'] = research_summary
     source = source.strip()[:120]
     text = ' '.join(lines)[:6000]
     if not platforms or not text.strip():
@@ -243,8 +292,11 @@ def build_posts(title: str, lines: list[str], platforms: list[str], *, source: s
         from backend.services.studio.intelligence import text_json as call
     payload = {
         'title_hint': title,
+        'opening_hook': _clean(hook)[:240],
+        'factual_intro_context': _clean(intro_text)[:180],
         'source': source,
         'lines': text,
+        'research_context': research_context or {"available": False, "reason": "not_supplied"},
         'platforms': platforms,
         'rules': {
             p: {
@@ -281,6 +333,11 @@ def build_posts(title: str, lines: list[str], platforms: list[str], *, source: s
                     # Keep valid title/tags and do not retry a model just for optional copy.
                     description = ''
                 tags = _tags(item.get('tags'), rules, evidence=text if not source else None)
+                search_queries = _grounded_phrases(item.get('search_queries'), text, 8)
+                entities = _grounded_phrases(item.get('entities'), text, 10)
+                hashtags = _grounded_phrases(item.get('hashtags'), text, 8)
+                if platform == 'youtube_shorts':
+                    hashtags = list(dict.fromkeys([*hashtags[:4], 'youtube', 'keşfet', 'short', 'viral']))[:8]
                 # Script-aware leakage guard driven by LanguageSpec.script:
                 # - Latin targets (e.g. 'en') reject non-Latin titles/descriptions/tags.
                 # - Non-Latin targets (ru/uk/zh/ja/ko/ar/fa/hi/th) reject pure-English titles
@@ -312,10 +369,17 @@ def build_posts(title: str, lines: list[str], platforms: list[str], *, source: s
                         description = ''
                 if post_title:
                     posts[platform] = {'title': post_title, 'description': description, 'tags': tags}
+                    if research_context is not None:
+                        posts[platform].update({
+                            'search_queries': search_queries, 'entities': entities, 'hashtags': hashtags,
+                        })
             if mixed and attempt == 0:
                 reject_reason = 'mixed_language_title'
                 details = '；'.join(f'{p} 必须使用 {prompt_language_label(lang)}' for p, lang in mixed)
                 raise UserFacingError(f'语言不匹配：{details}')
+            if research_context is not None:
+                for post in posts.values():
+                    post['seo_research'] = research_summary
             return posts
         except (JobDurationExceeded, JobStopped, ProjectDeleted, ServiceRestarted):
             raise  # a stopped request is not malformed copy to regenerate

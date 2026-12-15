@@ -27,6 +27,7 @@ from backend.services import cover as cover_svc
 from backend.services import publish_gateway as gateway
 from backend.services import upload_post_publisher as up
 from backend.services import zernio_publisher as zernio
+from backend.services import youtube_direct_publisher as youtube_direct
 from backend.services.cover_brief import Options
 
 router = APIRouter(prefix="/publish", tags=["publish"])
@@ -82,7 +83,20 @@ class PublishBody(BasePublishBody):
     platforms: list[str] = Field(..., description="tiktok / instagram / youtube / facebook / linkedin / x / threads / pinterest / bluesky …")
     user: str | None = Field(None, description="Upload-Post profile；不填用配置里的默认值")
     preset: str | None = Field(None, description="发布导出预设；不填按平台自动选（竖屏平台 shorts，否则 original）")
+    visibility: str | None = Field(None, description="private 仅自己 / public 公开")
+    privacy: str | None = Field(None, description="visibility 别名（private / public）")
     extra: dict[str, Any] = Field(default_factory=dict, description="平台专属字段透传，如 privacy_level、privacyStatus、facebook_page_id、pinterest_board_id")
+
+
+class YouTubeDirectPublishBody(BaseModel):
+    title: str = Field(..., min_length=1, max_length=100)
+    description: str = Field("", max_length=4900)
+    tags: list[str] = Field(default_factory=list)
+    category_id: str = Field(..., pattern=r"^\d{1,4}$")
+    category_approved: bool = Field(False, description="Kullanıcı kategori önerisini veya seçimini açıkça onayladı")
+    privacy: str = Field("private", pattern=r"^(public|unlisted|private)$")
+    subtitles: bool = True
+    title_card: bool = True
 
 
 class CoverConfigBody(BaseModel):
@@ -142,6 +156,19 @@ def _bsky_error(exc: Exception) -> HTTPException:
 
 
 def _http_error(e: Exception) -> HTTPException:
+    message = str(getattr(e, "detail", None) or e)
+    if message == "youtube_channel_not_connected":
+        return HTTPException(status_code=401, detail=message)
+    if message == "youtube_upload_scope_missing_reconnect_required":
+        return HTTPException(status_code=409, detail=message)
+    if message.startswith("youtube_api_401"):
+        return HTTPException(status_code=401, detail=message)
+    if message.startswith("youtube_api_403"):
+        return HTTPException(status_code=403, detail=message)
+    if message.startswith("youtube_api_429"):
+        return HTTPException(status_code=429, detail=message)
+    if message.startswith("youtube_api_5"):
+        return HTTPException(status_code=503, detail=message)
     return _publisher_error(e)
 
 
@@ -172,6 +199,45 @@ def _require_job(job: dict[str, Any] | None, detail: str = "没有这个发布�
 @router.get("/connectors")
 async def get_publish_connectors(refresh: bool = True):
     return await asyncio.to_thread(gateway.get_connectors_overview, fetch_remote=refresh)
+
+
+@router.get("/youtube-direct/status")
+async def get_youtube_direct_status():
+    return youtube_direct.status()
+
+
+@router.get("/youtube-direct/categories")
+async def get_youtube_direct_categories(region_code: str = "TR"):
+    try:
+        categories = await asyncio.to_thread(youtube_direct.list_categories, region_code)
+        return {"categories": categories}
+    except Exception as error:  # noqa: BLE001
+        raise _http_error(error)
+
+
+@router.post("/youtube-direct/{project_id}/clips/{clip_id}/category-suggestion")
+async def suggest_youtube_direct_category(project_id: str, clip_id: str):
+    _require_clip_meta(project_id, clip_id)
+    return await asyncio.to_thread(youtube_direct.suggest_category, project_id, clip_id)
+
+
+@router.post("/youtube-direct/{project_id}/clips/{clip_id}")
+async def start_youtube_direct_publish(project_id: str, clip_id: str, body: YouTubeDirectPublishBody):
+    _require_clip_meta(project_id, clip_id)
+    try:
+        return youtube_direct.start_publish(
+            project_id, clip_id, title=body.title, description=body.description,
+            tags=body.tags, category_id=body.category_id, category_approved=body.category_approved,
+            privacy=body.privacy,
+            subtitles=body.subtitles, title_card=body.title_card,
+        )
+    except Exception as error:  # noqa: BLE001
+        raise _http_error(error)
+
+
+@router.get("/youtube-direct/jobs/{job_id}")
+async def get_youtube_direct_publish_job(job_id: str):
+    return _require_job(youtube_direct.get_job(job_id), detail="YouTube yükleme görevi bulunamadı")
 
 
 @router.get("/upload-post/config")
@@ -232,6 +298,12 @@ async def start_upload_post_publish(project_id: str, clip_id: str, body: Publish
         platforms = up.normalize_platforms(body.platforms)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
+    resolved_visibility = body.visibility or body.privacy
+    try:
+        up.validate_privacy_targets(platforms, visibility=resolved_visibility, extra=body.extra)
+    except up.UploadPostError as e:
+        detail = e.payload if isinstance(e.payload, dict) and e.payload.get("code") else str(e)
+        raise HTTPException(status_code=e.status_code or 400, detail=detail)
     _validate_preset(body.preset)
     cfg = up.load_config()
     if not cfg.configured:
@@ -241,7 +313,7 @@ async def start_upload_post_publish(project_id: str, clip_id: str, body: Publish
     return up.start_publish(up.PublishRequest(
         project_id=project_id, clip_id=clip_id, platforms=platforms, user=body.user, preset=body.preset, output_variant_id=body.output_variant_id,
         title=body.title, description=body.description, subtitles=body.subtitles, title_card=body.title_card,
-        scheduled_date=body.scheduled_date, timezone=body.timezone, extra=body.extra,
+        scheduled_date=body.scheduled_date, timezone=body.timezone, visibility=resolved_visibility, extra=body.extra,
     ))
 
 

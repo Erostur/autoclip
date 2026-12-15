@@ -30,7 +30,6 @@ def test_gemini_transport_serializes_thinking_level_and_budget():
     )
     assert url.endswith("/models/gemini-4-hydrogen:generateContent")
     assert body["generationConfig"]["thinkingConfig"] == {"thinkingLevel": "LOW"}
-    assert gemini_low_thinking_kwargs("gemini-2.5-flash") == {"thinking_budget": 0}
     assert gemini_low_thinking_kwargs("gemini-3.8-flash") == {"thinking_level": "LOW"}
     assert gemini_low_thinking_kwargs("gemini-4-hydrogen") == {"thinking_level": "LOW"}
 

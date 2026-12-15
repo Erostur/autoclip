@@ -16,7 +16,8 @@ import tempfile
 import threading
 import uuid
 from pathlib import Path
-from pydantic import BaseModel, ConfigDict, StrictBool
+from pydantic import BaseModel, ConfigDict, Field, StrictBool
+from typing import Literal
 
 from backend.services.publish_export import resolve_cjk_font
 from backend.utils.ffmpeg_utils import get_ffmpeg_path, get_ffprobe_path
@@ -24,8 +25,8 @@ from backend.utils.ffmpeg_utils import get_ffmpeg_path, get_ffprobe_path
 logger = logging.getLogger(__name__)
 _unreadable_logged = False
 
-OUTRO_SECONDS = 1.8
-OUTRO_VERSION = "v5"
+OUTRO_SECONDS = 3.0
+OUTRO_VERSION = "v7"
 OUTRO_DIR = Path(__file__).resolve().parents[1] / 'assets' / 'outro'
 OUTRO_BACKGROUND = '0x080809'  # the animation's own background, for padding other aspect ratios
 _cache_lock = threading.Lock()
@@ -34,11 +35,178 @@ _cache_lock = threading.Lock()
 class BrandingSettings(BaseModel):
     model_config = ConfigDict(extra='forbid')
     enabled: StrictBool = True
-
+    logo_enabled: StrictBool = True
+    logo_position: Literal[
+        'top-left', 'top-center', 'top-right', 'middle-left', 'center',
+        'middle-right', 'bottom-left', 'bottom-center', 'bottom-right',
+    ] = 'bottom-right'
+    logo_size: int = Field(default=12, ge=4, le=35)
+    logo_opacity: float = Field(default=0.85, ge=0.1, le=1.0)
 
 def settings_path() -> Path:
     from backend.core.path_utils import get_data_directory
     return get_data_directory() / 'output-branding.json'
+
+
+def custom_logo_path() -> Path:
+    from backend.core.path_utils import get_data_directory
+    return get_data_directory() / 'channel-logo.png'
+
+
+def get_custom_logo_info() -> dict:
+    custom = custom_logo_path()
+    if custom.is_file():
+        return {'available': True, 'name': custom.name, 'is_default': False, 'custom_available': True}
+    try:
+        from backend.services.default_channel_branding import ensure_default_branding_assets
+        default = ensure_default_branding_assets()['logo']
+        return {'available': default.is_file(), 'name': 'EKRAN KESİTİ varsayılan logosu', 'is_default': True, 'custom_available': False}
+    except Exception as error:
+        logger.warning('Default channel logo could not be generated: %s', type(error).__name__)
+        return {'available': False, 'name': '', 'is_default': True, 'custom_available': False}
+
+
+def install_custom_logo(source: Path) -> dict:
+    from PIL import Image
+    try:
+        with Image.open(source) as image:
+            if image.format not in {'PNG', 'JPEG', 'WEBP'}:
+                raise ValueError('Logo PNG, JPG veya WebP biçiminde olmalı.')
+            if image.width < 16 or image.height < 16 or image.width > 6000 or image.height > 6000:
+                raise ValueError('Logo boyutları desteklenmiyor.')
+            image.load()
+            rgba = image.convert('RGBA')
+            target = custom_logo_path()
+            target.parent.mkdir(parents=True, exist_ok=True)
+            temporary = target.with_name(f'{target.name}.{uuid.uuid4().hex}.tmp')
+            try:
+                rgba.save(temporary, format='PNG')
+                replace_file_with_retry(temporary, target)
+            finally:
+                temporary.unlink(missing_ok=True)
+    except (OSError, ValueError) as error:
+        if isinstance(error, ValueError):
+            raise
+        raise ValueError('Logo dosyası okunamadı.') from error
+    return get_custom_logo_info()
+
+
+def remove_custom_logo() -> None:
+    custom_logo_path().unlink(missing_ok=True)
+
+
+def _apply_channel_logo(source: Path, destination: Path, width: int, height: int) -> None:
+    settings = load_settings()
+    logo = custom_logo_path()
+    if not logo.is_file():
+        from backend.services.default_channel_branding import ensure_default_branding_assets
+        logo = ensure_default_branding_assets()['logo']
+    if not settings.logo_enabled or not logo.is_file():
+        raise FileNotFoundError('channel_logo_disabled_or_missing')
+    size = max(16, round(width * settings.logo_size / 100))
+    margin = max(8, round(width * 0.025))
+    positions = {
+        'top-left': (str(margin), str(margin)),
+        'top-center': ('(W-w)/2', str(margin)),
+        'top-right': (f'W-w-{margin}', str(margin)),
+        'middle-left': (str(margin), '(H-h)/2'),
+        'center': ('(W-w)/2', '(H-h)/2'),
+        'middle-right': (f'W-w-{margin}', '(H-h)/2'),
+        'bottom-left': (str(margin), f'H-h-{margin}'),
+        'bottom-center': ('(W-w)/2', f'H-h-{margin}'),
+        'bottom-right': (f'W-w-{margin}', f'H-h-{margin}'),
+    }
+    x, y = positions[settings.logo_position]
+    partial = destination.with_suffix('.logo-part.mp4')
+    try:
+        _ffmpeg([
+            get_ffmpeg_path(), '-v', 'error', '-i', str(source), '-i', str(logo),
+            '-filter_complex',
+            f'[1:v]scale={size}:-1,format=rgba,colorchannelmixer=aa={settings.logo_opacity}[mark];'
+            f'[0:v][mark]overlay=x={x}:y={y}:format=auto[v]',
+            '-map', '[v]', '-map', '0:a:0?', '-c:v', 'libx264', '-preset', 'veryfast',
+            '-crf', '18', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '160k',
+            '-movflags', '+faststart', '-y', str(partial),
+        ], timeout=180)
+        _validate_rendered_output(partial, _media_seconds(source) or 0.1)
+        replace_file_with_retry(partial, destination)
+    finally:
+        partial.unlink(missing_ok=True)
+
+
+def custom_outro_path() -> Path:
+    from backend.core.path_utils import get_data_directory
+    return get_data_directory() / 'custom-outro-source'
+
+
+def get_custom_outro_info() -> dict:
+    path = custom_outro_path()
+    if not path.is_file():
+        try:
+            from backend.services.default_channel_branding import ensure_default_branding_assets
+            default = ensure_default_branding_assets()['outro']
+            if default.is_file():
+                return {'available': True, 'name': 'EKRAN KESİTİ varsayılan Outro', 'duration_seconds': 3.0,
+                        'applied_duration_seconds': 3.0, 'is_default': True, 'custom_available': False}
+        except Exception as error:
+            logger.warning('Default channel outro could not be generated: %s', type(error).__name__)
+        return {'available': False, 'name': '', 'duration_seconds': 0.0, 'applied_duration_seconds': 0.0,
+                'is_default': True, 'custom_available': False}
+    try:
+        raw = _ffmpeg([
+            get_ffprobe_path(), '-v', 'error', '-show_entries', 'stream=codec_type:format=duration',
+            '-of', 'json', str(path),
+        ], timeout=30, text=True).stdout
+        data = json.loads(raw or '{}')
+        streams = data.get('streams', [])
+        if not any(item.get('codec_type') == 'video' for item in streams):
+            return {'available': False, 'name': '', 'duration_seconds': 0.0, 'applied_duration_seconds': 0.0}
+        duration = float((data.get('format') or {}).get('duration') or 0)
+        return {
+            'available': duration > 0,
+            'name': 'Özel outro videosu',
+            'duration_seconds': round(duration, 2),
+            'applied_duration_seconds': round(min(duration, 3.0), 2),
+            'is_default': False,
+            'custom_available': True,
+        }
+    except (OSError, ValueError, KeyError, subprocess.SubprocessError):
+        return {'available': False, 'name': '', 'duration_seconds': 0.0, 'applied_duration_seconds': 0.0}
+
+
+def install_custom_outro(source: Path) -> dict:
+    """Validate the uploaded media before atomically replacing the user's outro."""
+    try:
+        raw = _ffmpeg([
+            get_ffprobe_path(), '-v', 'error', '-show_entries', 'stream=codec_type:format=duration',
+            '-of', 'json', str(source),
+        ], timeout=30, text=True).stdout
+        data = json.loads(raw or '{}')
+        streams = data.get('streams', [])
+        duration = float((data.get('format') or {}).get('duration') or 0)
+        if not any(item.get('codec_type') == 'video' for item in streams):
+            raise ValueError('Yüklenen dosyada video akışı bulunamadı.')
+        if not math.isfinite(duration) or duration < 0.5:
+            raise ValueError('Outro videosu en az 0,5 saniye olmalı.')
+    except (OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
+        if isinstance(error, ValueError) and str(error).startswith('Yüklenen'):
+            raise
+        raise ValueError('Video dosyası okunamadı veya desteklenmiyor.') from error
+    target = custom_outro_path()
+    target.parent.mkdir(parents=True, exist_ok=True)
+    temporary = target.with_name(f'{target.name}.{uuid.uuid4().hex}.tmp')
+    try:
+        import shutil
+        shutil.copyfile(source, temporary)
+        replace_file_with_retry(temporary, target)
+    finally:
+        temporary.unlink(missing_ok=True)
+    return get_custom_outro_info()
+
+
+def remove_custom_outro() -> None:
+    custom_outro_path().unlink(missing_ok=True)
+
 
 
 def load_settings() -> BrandingSettings:
@@ -149,54 +317,122 @@ def replace_file_with_retry(src: Path, dst: Path) -> None:
 
 
 def _designed_outro(width: int, height: int, params: dict) -> Path | None:
-    """The animation conformed to this output, from the cache when it was made before."""
-    asset = OUTRO_DIR / ('outro-vertical.mp4' if height > width else 'outro-horizontal.mp4')
+    """Conform the user's uploaded outro when present; otherwise use the bundled animation."""
+    custom = custom_outro_path()
+    is_custom = custom.is_file()
+    if is_custom:
+        asset = custom
+    else:
+        try:
+            from backend.services.default_channel_branding import ensure_default_branding_assets
+            asset = ensure_default_branding_assets()['outro']
+        except Exception as error:
+            # Shutdown is a hard fence: do not swallow it and fall through to legacy FFmpeg.
+            from backend.core.project_cancellation import ServiceRestarted
+            if isinstance(error, ServiceRestarted):
+                raise
+            asset = OUTRO_DIR / ('outro-vertical.mp4' if height > width else 'outro-horizontal.mp4')
     if not asset.is_file():
         return None
-    key = hashlib.sha1(json.dumps([OUTRO_VERSION, asset.stat().st_size, width, height, params], sort_keys=True).encode()).hexdigest()[:16]
+    stat = asset.stat()
+    key = hashlib.sha1(json.dumps([
+        OUTRO_VERSION, str(asset), stat.st_size, stat.st_mtime_ns, width, height, params, is_custom,
+    ], sort_keys=True).encode()).hexdigest()[:16]
     target = _cache_dir() / f'{key}.mp4'
     with _cache_lock:
         if target.is_file() and target.stat().st_size:
             return target
         layout = 'mono' if params['channels'] == 1 else 'stereo'
         partial = target.with_suffix('.part.mp4')
-        _ffmpeg([
+        command = [
             get_ffmpeg_path(), '-v', 'error', '-i', str(asset),
-            '-vf', f"scale={width}:{height}:force_original_aspect_ratio=decrease,pad={width}:{height}:(ow-iw)/2:(oh-ih)/2:color={OUTRO_BACKGROUND},fps={params['fps']},format=yuv420p",
-            '-af', f"aresample={params['sample_rate']},aformat=channel_layouts={layout}",
-            '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '18', '-r', params['fps'], '-video_track_timescale', params['timescale'],
+        ]
+        if is_custom:
+            # User clips are capped at three seconds. If the uploaded video has no audio,
+            # add silence so stream-copy concatenation still sees identical A/V layouts.
+            probe = _ffmpeg([
+                get_ffprobe_path(), '-v', 'error', '-show_entries', 'stream=codec_type',
+                '-of', 'json', str(asset),
+            ], timeout=30, text=True).stdout
+            has_audio = any(item.get('codec_type') == 'audio' for item in json.loads(probe or '{}').get('streams', []))
+            if not has_audio:
+                command += ['-f', 'lavfi', '-i', f"anullsrc=channel_layout={layout}:sample_rate={params['sample_rate']}"]
+        pad_tail = ",tpad=stop_mode=clone:stop_duration=3" if is_custom else ""
+        command += [
+            '-vf', f"scale={width}:{height}:force_original_aspect_ratio=decrease,pad={width}:{height}:(ow-iw)/2:(oh-ih)/2:color={OUTRO_BACKGROUND}{pad_tail},fps={params['fps']},format=yuv420p",
+            '-map', '0:v:0',
+        ]
+        if is_custom and not has_audio:
+            command += ['-map', '1:a:0']
+        else:
+            command += ['-map', '0:a:0?']
+        command += [
+            '-af', f"aresample={params['sample_rate']},aformat=channel_layouts={layout},apad",
+            '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '18', '-r', params['fps'],
+            '-video_track_timescale', params['timescale'],
             '-c:a', 'aac', '-b:a', '160k', '-ar', params['sample_rate'], '-ac', str(params['channels']),
-            '-movflags', '+faststart', '-y', str(partial),
-        ], timeout=120)
+        ]
+        command += ['-t', '3']
+        command += ['-movflags', '+faststart', '-y', str(partial)]
+        _ffmpeg(command, timeout=120)
         replace_file_with_retry(partial, target)
         return target
 
-
 def append_outro(source: Path, destination: Path, *, width: int, height: int, enabled: bool = True, report: dict | None = None) -> bool:
-    """Append the branded outro atomically. If branding fails, the video is delivered without it:
-    a finished render must never be lost to the end card. ``report['outro_seconds']`` receives the
-    duration of the outro actually used, so the caller can verify body + outro."""
+    """Apply the channel logo to every rendered clip and optionally append its outro."""
     partial = destination.with_name(f'{destination.stem}.branding.part.mp4')
     partial.unlink(missing_ok=True)
-    if not enabled:
+    settings = load_settings()
+    logo_active = bool(settings.logo_enabled)
+    if not enabled and not logo_active:
         replace_file_with_retry(source, destination)
         return False
     try:
-        seconds = _append(source, partial, width, height)
-        if not (isinstance(seconds, float) and math.isfinite(seconds) and seconds > 0):
-            raise OutroDurationUnavailable('invalid_duration')
-        replace_file_with_retry(partial, destination)
-        if report is not None:
-            report['outro_seconds'] = seconds
-        return True
+        source_seconds = _media_seconds(source)
+        if source_seconds is None or not math.isfinite(source_seconds) or source_seconds <= 0:
+            raise ValueError('source_duration_invalid')
+        with tempfile.TemporaryDirectory(prefix='ac-logo-') as logo_tmp:
+            content_source = source
+            if logo_active:
+                logo_source = Path(logo_tmp) / 'logo-content.mp4'
+                try:
+                    _apply_channel_logo(source, logo_source, width, height)
+                    content_source = logo_source
+                except (OSError, subprocess.SubprocessError, ValueError, KeyError, RuntimeError) as logo_error:
+                    logger.warning('Channel logo skipped: %s', type(logo_error).__name__)
+            if enabled:
+                seconds = _append(content_source, partial, width, height)
+                if not (isinstance(seconds, float) and math.isfinite(seconds) and seconds > 0):
+                    raise OutroDurationUnavailable('invalid_duration')
+                _validate_rendered_output(partial, source_seconds + seconds)
+                replace_file_with_retry(partial, destination)
+                if report is not None:
+                    report['outro_seconds'] = seconds
+                return True
+            # Logo-only mode: move the temporary branded video into the destination.
+            if content_source == source:
+                replace_file_with_retry(source, destination)
+            else:
+                _validate_rendered_output(content_source, source_seconds)
+                replace_file_with_retry(content_source, destination)
+            return False
     except (OSError, subprocess.SubprocessError, ValueError, KeyError) as error:
-        # no paths or command lines in the log, only the error class and a fixed reason.
         reason = error.reason if isinstance(error, OutroDurationUnavailable) else type(error).__name__
-        logging.getLogger(__name__).warning('Outro skipped: %s', reason)
+        if isinstance(error, OutroDurationUnavailable):
+            logger.warning('Outro skipped: %s', reason)
+        else:
+            logger.warning('Output branding skipped: %s', reason)
         partial.unlink(missing_ok=True)
+        if enabled:
+            # A clip without its required channel outro must never be reported as a
+            # successful branded export. Keep the original render for diagnosis/retry.
+            if report is not None:
+                report['outro_error'] = reason
+            raise RuntimeError(
+                'Zorunlu kanal outrosu eklenemedi; outro olmadan çıktı teslim edilmeyecek.'
+            ) from error
         replace_file_with_retry(source, destination)
         return False
-
 
 class OutroDurationUnavailable(ValueError):
     """the outro's own duration could not be proven, so it is treated as not added."""
@@ -215,6 +451,22 @@ def _ffmpeg(cmd: list[str], timeout: float, **kwargs) -> subprocess.CompletedPro
     """
     from backend.core import project_cancellation
     return project_cancellation.run(cmd, check=True, capture_output=True, timeout=timeout, **kwargs)
+
+
+def _validate_rendered_output(path: Path, expected_minimum: float) -> None:
+    if not path.is_file() or path.stat().st_size <= 0:
+        raise ValueError('rendered_output_missing')
+    raw = _ffmpeg([
+        get_ffprobe_path(), '-v', 'error', '-show_entries', 'stream=codec_type:format=duration',
+        '-of', 'json', str(path),
+    ], timeout=30, text=True).stdout
+    data = json.loads(raw or '{}')
+    streams = data.get('streams', [])
+    if not any(item.get('codec_type') == 'video' for item in streams):
+        raise ValueError('rendered_output_has_no_video')
+    duration = float((data.get('format') or {}).get('duration') or 0)
+    if not math.isfinite(duration) or duration + 0.5 < expected_minimum:
+        raise ValueError('rendered_output_duration_invalid')
 
 
 def _media_seconds(path: Path) -> float | None:
@@ -280,8 +532,8 @@ def _text_outro(outro: Path, width: int, height: int, params: dict) -> None:
     layout = 'mono' if params['channels'] == 1 else 'stereo'
     drawtext = f"drawtext={_font_arg()}:text='Made with AutoClip':x=(w-text_w)/2:y=(h-text_h)/2:fontsize={max(22, round(width * .035))}:fontcolor=white"
     _ffmpeg([
-        ffmpeg, '-v', 'error', '-f', 'lavfi', '-i', f"color=c=0x1A1A19:s={width}x{height}:d=1:r={params['fps']}",
-        '-f', 'lavfi', '-i', f"anullsrc=channel_layout={layout}:sample_rate={params['sample_rate']}", '-t', '1',
+        ffmpeg, '-v', 'error', '-f', 'lavfi', '-i', f"color=c=0x1A1A19:s={width}x{height}:d=3:r={params['fps']}",
+        '-f', 'lavfi', '-i', f"anullsrc=channel_layout={layout}:sample_rate={params['sample_rate']}", '-t', '3',
         '-vf', drawtext, '-map', '0:v:0', '-map', '1:a:0', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-r', params['fps'],
         '-video_track_timescale', params['timescale'],
         '-c:a', 'aac', '-b:a', '160k', '-ar', params['sample_rate'], '-ac', str(params['channels']),

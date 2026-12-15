@@ -60,7 +60,7 @@ class DurationProfile:
     max_clip_sec: float       # 超过则按 cue 截断
     topics_hint: Tuple[int, int]          # 建议话题数（整条视频）
     min_keep: int             # 评分筛选后至少保留几条（有候选时）
-    max_clips: int            # 最多保留几条
+    max_clips: Optional[int] # 最多保留几条；None 表示不设数量上限
     snap_window_sec: float = 3.0   # 吸附到最近 cue 的搜索窗口
     merge_gap_sec: float = 5.0     # 太短且与相邻段间隔小于此则合并
     overlap_merge_ratio: float = 0.5  # 重叠超过较短者的这一比例 → 合并
@@ -70,10 +70,15 @@ class DurationProfile:
         lo, hi = self.target_clip_sec
         n_lo, n_hi = self.topics_hint
         total = f"{int(self.total_sec // 60)} 分 {int(self.total_sec % 60)} 秒"
+        count_rule = (
+            "- Shorts 目标提取 15 个片段；仅为目标，不是最低数量或硬上限。质量阈值优先：不足 15 个时不要补入低分片段，超过 15 个时不要截断合格片段。\n"
+            if self.max_clips is None and self.min_keep == 0
+            else f"- 整条视频建议提取 {n_lo}–{n_hi} 个话题；话题之间不要重叠\\n"
+        )
         return (
             "\n\n---\n\n## 本次任务参数（优先级高于上文所有时长与数量规则）\n"
             f"- 视频总时长：{total}（{self.tier} 类型）\n"
-            f"- 整条视频建议提取 {n_lo}–{n_hi} 个话题；话题之间不要重叠\n"
+            f"{count_rule}"
             f"- 每个片段目标时长 {_fmt_dur(lo)}–{_fmt_dur(hi)}，最短不少于 {_fmt_dur(self.min_clip_sec)}，最长不超过 {_fmt_dur(self.max_clip_sec)}\n"
             "- 上文中「至少 90 秒」「3–6 分钟」等具体数字一律以本节为准\n"
             "- 起止时间必须落在字幕行的边界上，直接引用字幕行的时间戳，不要自行推算\n"
@@ -642,7 +647,7 @@ def select_clips(scored: Sequence[Dict[str, Any]], threshold: float,
             chosen.append(c)
             fallback += 1
     truncated = 0
-    if len(chosen) > max_clips:
+    if max_clips is not None and len(chosen) > max_clips:
         truncated = len(chosen) - max_clips
         chosen = sorted(chosen, key=lambda c: float(c.get("final_score") or 0), reverse=True)[:max_clips]
 

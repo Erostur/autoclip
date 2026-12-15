@@ -5,7 +5,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 
-def test_concurrent_downloads_ignore_stale_files_and_reach_whisper(tmp_path, monkeypatch):
+def test_concurrent_downloads_ignore_stale_files_without_starting_local_whisper(tmp_path, monkeypatch):
     import yt_dlp
     from backend.api.v1 import youtube
     from backend.core import config, database, path_utils
@@ -58,7 +58,7 @@ def test_concurrent_downloads_ignore_stale_files_and_reach_whisper(tmp_path, mon
     asyncio.run(run())
     assert len(set(folders)) == 2
     assert all(f.parent == temp for f in folders)
-    assert sorted(transcribed) == [b'one', b'two']
+    assert transcribed == []  # YouTube captions are tried first; no local Whisper auto-start.
     assert sorted(started) == ['one', 'two']
     for pid in projects:
         assert youtube.download_tasks[pid].status == 'completed'

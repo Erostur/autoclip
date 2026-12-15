@@ -17,9 +17,9 @@ def test_settings_api_defaults_to_on_and_persists_off():
     app = FastAPI()
     app.include_router(router)
     with TestClient(app) as api:
-        assert api.get('/settings/output-branding').json() == {'enabled': True}
-        assert api.put('/settings/output-branding', json={'enabled': False}).json() == {'enabled': False}
-        assert api.get('/settings/output-branding').json() == {'enabled': False}
+        assert api.get('/settings/output-branding').json()['enabled'] is True
+        assert api.put('/settings/output-branding', json={'enabled': False}).json()['enabled'] is False
+        assert api.get('/settings/output-branding').json()['enabled'] is False
         assert api.put('/settings/output-branding', json={'enabled': 'true'}).status_code == 422
     assert output_branding.load_settings().enabled is False
 
@@ -74,3 +74,18 @@ def test_editing_an_automatic_output_keeps_the_outro_and_respects_the_global_swi
     monkeypatch.setattr(jobs, 'render_executor', SimpleNamespace(submit=lambda *_args, **_kwargs: None))
     result = client.post('/studio/p1/drafts/d/export', json={'revision': 2})
     assert result.status_code == 200 and result.json()['brand_outro'] is enabled
+
+
+
+def test_partial_logo_settings_update_preserves_outro_switch_and_other_logo_values(root):
+    from backend.api.v1.settings import router
+    app = FastAPI()
+    app.include_router(router)
+    output_branding.save_settings(output_branding.BrandingSettings(enabled=False, logo_size=18))
+    with TestClient(app) as api:
+        response = api.put('/settings/output-branding', json={'logo_position': 'top-left'})
+        assert response.status_code == 200
+        data = response.json()
+        assert data['enabled'] is False
+        assert data['logo_position'] == 'top-left'
+        assert data['logo_size'] == 18

@@ -7,6 +7,7 @@ import { useFlag } from '../../../analytics/flags'
 import {
   CropPoint,
   Draft,
+  HookPackage,
   Scene,
   SubtitleCue,
   frameModeAt,
@@ -24,6 +25,7 @@ import {
   normalizeCaptionAppearance,
 } from '../captionAppearance'
 import { posterForTemplate } from '../editingStyleMedia'
+import { studioApi } from '../api'
 import {
   installRemoteTemplate,
   resolveLocalizedCopy,
@@ -56,6 +58,7 @@ function autoGrowTextarea(el: HTMLTextAreaElement | null) {
 }
 
 export default function EditorInspector({
+  projectId,
   draft,
   patch,
   templateEditable,
@@ -85,6 +88,7 @@ export default function EditorInspector({
   otherDraftCount = 0,
   onApplyCaptionStyleToProject,
 }: {
+  projectId: string
   draft: Draft
   patch: (changes: Partial<Draft>, coalesceKey?: string) => void
   templateEditable?: boolean
@@ -125,6 +129,9 @@ export default function EditorInspector({
   const [copiedSubtitles, setCopiedSubtitles] = useState(false)
   const [appearanceOpen, setAppearanceOpen] = useState(false)
   const [captionStyleTouched, setCaptionStyleTouched] = useState(false)
+  const [hookPackage, setHookPackage] = useState<HookPackage | null>(null)
+  const [hookBusy, setHookBusy] = useState(false)
+  const [hookError, setHookError] = useState('')
   const [batchSyncing, setBatchSyncing] = useState(false)
   const copiedTimerRef = useRef<number | null>(null)
 
@@ -170,6 +177,24 @@ export default function EditorInspector({
   const showBilingualToggle = hasBilingualCapability(draft, cues)
   const bilingualOn = draft.subtitle_mode === 'bilingual'
   const appearance = normalizeCaptionAppearance(draft.caption_appearance)
+
+  const generateHooks = async () => {
+    if (hookBusy) return
+    setHookBusy(true)
+    setHookError('')
+    try {
+      const result = await studioApi.hookVariants(projectId, draft)
+      setHookPackage(result)
+      if (result.intro_text) patch({ intro_text: result.intro_text })
+      acToast.success(t('Üç kanca ve giriş önerisi hazırlandı'))
+    } catch (error) {
+      const message = error instanceof Error ? error.message : t('Kanca üretimi başarısız oldu')
+      setHookError(message)
+      acToast.error(t('Kanca üretimi başarısız oldu'))
+    } finally {
+      setHookBusy(false)
+    }
+  }
 
   const updateAppearance = (changes: Partial<CaptionAppearance>) => {
     const next = { ...appearance, ...changes }
@@ -461,6 +486,21 @@ export default function EditorInspector({
                 placeholder={t('输入画面标题（留空则不显示）')}
                 onChange={e => patch(buildOpeningHeadlinePatch(draft, e.target.value), 'hook')}
               />
+              <div className="studio-actions" style={{ marginTop: 8, flexWrap: 'wrap' }}>
+                <Btn size="sm" loading={hookBusy} disabled={hookBusy} onClick={() => void generateHooks()}>{t('3 kanca başlık üret')}</Btn>
+              </div>
+              {hookPackage?.variants.map(variant => (
+                <Btn key={variant.id} size="sm" variant={draft.hook === variant.text ? 'cta' : undefined}
+                  onClick={() => patch(buildOpeningHeadlinePatch(draft, variant.text), 'hook')}>
+                  {t(variant.angle === 'contrarian' ? 'Ters köşe' : variant.angle === 'result' ? 'Sonuç' : 'Soru')}: {variant.text}
+                </Btn>
+              ))}
+              {hookPackage?.intro_text && <p className="studio-output-hint">{t('Kısa giriş bağlamı')}: {hookPackage.intro_text}</p>}
+              <Row label={t('SEO giriş bağlamı')} hint={t('Bu kısa olgusal metin yayın açıklamasına bağlam sağlar; videoya büyük yazı olarak basılmaz.')}>
+                <textarea className="ac-input" rows={2} maxLength={180} value={draft.intro_text || ''}
+                  onChange={event => patch({ intro_text: event.target.value })} />
+              </Row>
+              {hookError && <p className="studio-error" role="alert">{hookError}</p>}
             </div>
           </div>
         ) : tab === 'captions' ? (

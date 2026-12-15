@@ -40,8 +40,15 @@ on:
           - release-signing
           - unsigned
   push:
+    branches:
+      - 'autoclip-enhanced/v1.7.5-base'
     tags:
       - 'v*'
+
+# Keep only the newest build for this branch/PR; older commits are superseded.
+concurrency:
+  group: desktop-build-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 
 # Needed by softprops/action-gh-release to create the Release and upload the
 # artifacts. Without this the default GITHUB_TOKEN is read-only and the release
@@ -143,7 +150,7 @@ jobs:
 
   build-macos-arm64:
     needs: [candidate-gate, ci-guards]
-    if: github.event_name == 'push' || inputs.build_macos
+    if: (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || inputs.build_macos
     runs-on: macos-15  # pinned Apple Silicon (arm64) runner
     timeout-minutes: 150
     steps:
@@ -371,7 +378,7 @@ jobs:
 
   build-windows-x64:
     needs: [candidate-gate, ci-guards]
-    if: github.event_name == 'push' || inputs.build_windows
+    if: (github.event_name == 'push' && (startsWith(github.ref, 'refs/tags/v') || github.ref == 'refs/heads/autoclip-enhanced/v1.7.5-base')) || inputs.build_windows
     runs-on: windows-latest
     defaults:
       run:

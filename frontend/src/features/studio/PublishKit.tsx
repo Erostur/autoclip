@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
+import { Select } from 'antd'
 import { acToast } from '../../ui/toast'
 import i18n, { t } from '../../i18n'
-import { Btn, Dialog, Icon } from '../../ui'
+import { Btn, Icon } from '../../ui'
 import { openExternalLink } from '../../utils/externalLinks'
 import { studioApi } from './api'
 import { useOutputLanguages } from './outputLanguages'
@@ -18,6 +19,25 @@ import { creatorUploadUrl } from './platformRegistry'
 import { platformLabel } from './platformLabel'
 import { launchDomesticPublish } from './domesticLauncher'
 
+function youtubeErrorInTurkish(raw: string) {
+  const value = String(raw || '').toLowerCase()
+  if (value.includes('youtube_upload_scope_missing') || value.includes('insufficientpermissions')) return 'YouTube yükleme izni eksik. Hesabınızı yeniden bağlayıp video yükleme iznini onaylayın.'
+  if (value.includes('youtube_channel_not_connected')) return 'YouTube hesabı bağlı değil. Önce hesabınızı bağlayın.'
+  if (value.includes('quotaexceeded') || value.includes('dailylimitexceeded') || value.includes('userratelimitexceeded')) return 'YouTube API günlük kota sınırına ulaşıldı. Kota yenilendiğinde yeniden deneyin.'
+  if (value.includes('uploadlimitexceeded')) return 'YouTube kanalının günlük video yükleme sınırına ulaşıldı.'
+  if (value.includes('upload_category_not_assignable') || value.includes('invalidcategoryid')) return 'Seçilen kategori bu YouTube bölgesinde kullanılamıyor. Başka bir kategori seçin.'
+  if (value.includes('youtube_upload_session_missing')) return 'YouTube güvenli yükleme oturumu oluşturulamadı. Yeniden deneyin.'
+  if (value.includes('youtube_upload_limit') || value.includes('file_too_large')) return 'Video dosyası YouTube yükleme sınırını aşıyor.'
+  if (value.includes('youtube_upload_network') || value.includes('timeout') || value.includes('connection')) return 'YouTube bağlantısı kesildi veya zaman aşımına uğradı. Yeniden deneyin.'
+  if (value.includes('youtube_api_401') || value.includes('unauthorized')) return 'YouTube oturumunun süresi dolmuş. Hesabınızı yeniden bağlayın.'
+  if (value.includes('youtube_api_403') || value.includes('forbidden')) return 'YouTube bu işlem için izin vermedi. Hesap izinlerini ve kanal durumunu kontrol edin.'
+  if (value.includes('youtube_api_429')) return 'YouTube API istek sınırına ulaşıldı. Biraz bekleyip yeniden deneyin.'
+  if (value.includes('youtube_api_5') || value.includes('serviceunavailable') || value.includes('backenderror')) return 'YouTube geçici bir sunucu hatası verdi. Biraz sonra yeniden deneyin.'
+  if (value.includes('upload_title_required')) return 'YouTube video başlığı boş olamaz.'
+  if (value.includes('upload_file_missing') || value.includes('upload_render_missing')) return 'Yüklenecek MP4 dosyası bulunamadı veya doğrulanamadı.'
+  return 'YouTube yüklemesi tamamlanamadı. Ayrıntı kodu: ' + String(raw || 'bilinmeyen_hata').slice(0, 120)
+}
+
 /** Post copy as it is pasted into a platform: title, description, then the hashtags. */
 export function postCaption(post: PostCopy) {
   return [post.title, post.description, post.tags.map(tag => `#${tag}`).join(' ')].filter(Boolean).join('\n\n')
@@ -31,6 +51,33 @@ export default function PublishKit({ projectId, variant, job, post, onPostChange
   const [saving, setSaving] = useState(false)
   const [packing, setPacking] = useState(false)
   const [launching, setLaunching] = useState(false)
+  const [youtubeStatus, setYoutubeStatus] = useState<{ connected: boolean; upload_scope: boolean; needs_reconnect_for_upload: boolean } | null>(null)
+  const [youtubeStatusLoading, setYoutubeStatusLoading] = useState(true)
+  const [youtubeCategories, setYoutubeCategories] = useState<{ id: string; title: string }[]>([])
+  const [youtubeCategorySuggestion, setYoutubeCategorySuggestion] = useState<{ available: boolean; category_id?: string; category_name?: string; reason?: string; confidence?: number } | null>(null)
+  const [youtubeCategoryId, setYoutubeCategoryId] = useState('')
+  const [youtubeCategoryApproved, setYoutubeCategoryApproved] = useState(false)
+  const [youtubePrivacy, setYoutubePrivacy] = useState<'public' | 'unlisted' | 'private'>('private')
+  const [youtubeUploading, setYoutubeUploading] = useState(false)
+  const [youtubeProgress, setYoutubeProgress] = useState<number | null>(null)
+  const [youtubeUploadError, setYoutubeUploadError] = useState('')
+  const [youtubeUploadUrl, setYoutubeUploadUrl] = useState('')
+  const [sessionReportLoading, setSessionReportLoading] = useState(false)
+  const [sessionReport, setSessionReport] = useState<{
+    summary: { candidate_count: number; quality_approved_count: number; rendered_count: number; upload_count: number; upload_success_count: number; upload_failed_count: number };
+    warnings: string[];
+    rendering?: {
+      jobs?: {
+        job_id: string; title: string; status: string; degraded_plain_render?: boolean;
+        speaker_center_verification?: {
+          available?: boolean; verified?: boolean; centered_speech_share?: number;
+          fallback_applied?: boolean; fallback_layout?: string; reason?: string;
+        } | null;
+        qa?: { checks?: { checker: string; outcome: string; bucket: string }[] } | null;
+      }[];
+      speaker_timelines?: { verified: boolean; trusted_coverage?: number; model?: string; start_sec?: number; end_sec?: number }[];
+    };
+  } | null>(null)
   const uiLocale = i18n?.language
   const outputLanguages = useOutputLanguages(uiLocale)
   const [copyLanguage, setCopyLanguage] = useState<string>(() => variant?.language || post.language || outputLanguages[0]?.code || 'en')
@@ -42,6 +89,44 @@ export default function PublishKit({ projectId, variant, job, post, onPostChange
   useEffect(() => () => {
     if (copiedTimerRef.current !== null) window.clearTimeout(copiedTimerRef.current)
   }, [])
+  useEffect(() => {
+    if (!variant?.render_job_id) return
+    let cancelled = false
+    void studioApi.sessionReport(projectId).then(report => {
+      if (!cancelled) setSessionReport(report)
+    }).catch(() => {
+      if (!cancelled) setSessionReport(null)
+    })
+    return () => { cancelled = true }
+  }, [projectId, variant?.render_job_id])
+
+  useEffect(() => {
+    if (variant?.status !== 'completed' || !variant.render_job_id) return
+    let cancelled = false
+    setYoutubeStatusLoading(true)
+    setYoutubeCategoryApproved(false)
+    void (async () => {
+      try {
+        const status = await studioApi.youtubeDirectStatus()
+        if (cancelled) return
+        setYoutubeStatus(status)
+        if (status.connected) {
+          const response = await studioApi.youtubeDirectCategories('TR')
+          if (!cancelled) setYoutubeCategories(response.categories || [])
+          const suggestion = await studioApi.youtubeDirectCategorySuggestion(projectId, `studio-${variant.render_job_id}`)
+          if (!cancelled) {
+            setYoutubeCategorySuggestion(suggestion)
+            if (suggestion.available && suggestion.category_id) setYoutubeCategoryId(suggestion.available ? suggestion.category_id || '' : '')
+          }
+        }
+      } catch {
+        if (!cancelled) setYoutubeStatus({ connected: false, upload_scope: false, needs_reconnect_for_upload: false })
+      } finally {
+        if (!cancelled) setYoutubeStatusLoading(false)
+      }
+    })()
+    return () => { cancelled = true }
+  }, [variant?.status, variant?.render_job_id])
   const combined = useFlag('publish_pack_v2') === 'combined' && !!variant
   const jobId = job.job_id
   const coverUrl = variant ? studioApi.variantCover(projectId, variant.id, coverStamp) : undefined
@@ -94,8 +179,9 @@ export default function PublishKit({ projectId, variant, job, post, onPostChange
       })
       onPostChange(next)
       acToast.success({ key: 'publish-kit-regen', content: t('已按所选语言重新生成文案') })
-    } catch {
-      acToast.error({ key: 'publish-kit-regen', content: t('文案生成失败，请稍后重试') })
+    } catch (err) {
+      const detail = (err as { response?: { data?: { detail?: string } } })?.response?.data?.detail
+      acToast.error({ key: 'publish-kit-regen', content: (typeof detail === 'string' && detail.trim()) ? detail : t('文案生成失败，请稍后重试') })
     } finally {
       setRegeneratingCopy(false)
     }
@@ -138,6 +224,88 @@ export default function PublishKit({ projectId, variant, job, post, onPostChange
     event.preventDefault()
     try { await observeStudioDownload(() => saveLocalFile(kitPath), projectId, jobId, props); acToast.success({ key: 'publish-kit-export', content: t('发布包已保存到下载文件夹') }) } catch { acToast.error({ key: 'publish-kit-export', content: t('下载失败，请稍后重试') }) }
   }
+  const reconnectYouTubeForUpload = async () => {
+    if (youtubeUploading) return
+    setYoutubeUploading(true)
+    setYoutubeUploadError('')
+    try {
+      const flow = await studioApi.beginYouTubeChannelConnection()
+      await openExternalLink(flow.url)
+      if (flow.code) acToast.info({ key: 'youtube-direct-auth', content: `${t('YouTube yetkisini onaylayın')}: ${flow.code}` })
+      let completed = false
+      for (let attempt = 0; attempt < 120; attempt += 1) {
+        await new Promise(resolve => window.setTimeout(resolve, 2500))
+        const state = await studioApi.pollYouTubeChannelConnection(flow.id)
+        if (!state.pending) {
+          completed = true
+          break
+        }
+      }
+      if (!completed) throw new Error(t('YouTube bağlantı onayı zaman aşımına uğradı.'))
+      const status = await studioApi.youtubeDirectStatus()
+      setYoutubeStatus(status)
+      if (status.connected) {
+        const response = await studioApi.youtubeDirectCategories('TR')
+        setYoutubeCategories(response.categories || [])
+        const suggestion = await studioApi.youtubeDirectCategorySuggestion(projectId, `studio-${variant?.render_job_id || ''}`)
+        setYoutubeCategorySuggestion(suggestion)
+        setYoutubeCategoryId(suggestion.available ? suggestion.category_id || '' : '')
+        setYoutubeCategoryApproved(false)
+      }
+      acToast.success({ key: 'youtube-direct-auth', content: t('YouTube yükleme izni etkinleştirildi.') })
+    } catch (error) {
+      const detail = (error as { response?: { data?: { detail?: string } }; message?: string })?.response?.data?.detail
+        || (error as { message?: string })?.message
+        || t('YouTube hesabı yeniden bağlanamadı.')
+      setYoutubeUploadError(youtubeErrorInTurkish(String(detail)))
+    } finally {
+      setYoutubeUploading(false)
+    }
+  }
+
+  const uploadDirectToYouTube = async () => {
+    if (!variant?.render_job_id || !youtubeCategoryId || !youtubeCategoryApproved || youtubeUploading) return
+    setYoutubeUploading(true)
+    setYoutubeProgress(0)
+    setYoutubeUploadError('')
+    setYoutubeUploadUrl('')
+    try {
+      const started = await studioApi.startYouTubeDirectPublish(projectId, `studio-${variant.render_job_id}`, {
+        title: post.title,
+        description: post.description,
+        tags: post.tags,
+        category_id: youtubeCategoryId,
+        category_approved: youtubeCategoryApproved,
+        privacy: youtubePrivacy,
+        subtitles: true,
+        title_card: true,
+      })
+      for (let attempt = 0; attempt < 900; attempt += 1) {
+        await new Promise(resolve => window.setTimeout(resolve, 1500))
+        const state = await studioApi.youtubeDirectPublishJob(started.job_id)
+        setYoutubeProgress(Math.max(0, Math.min(100, Number(state.progress) || 0)))
+        if (state.status === 'completed' && state.result?.url) {
+          setYoutubeUploadUrl(state.result.url)
+          acToast.success({ key: 'youtube-direct-upload', content: t('YouTube videosu başarıyla yüklendi.') })
+          return
+        }
+        if (state.status === 'failed') {
+          throw new Error(state.error || t('YouTube yüklemesi başarısız oldu.'))
+        }
+      }
+      throw new Error(t('Yükleme durumu zaman aşımına uğradı; görev arka planda devam ediyor olabilir.'))
+    } catch (error) {
+      const detail = (error as { response?: { data?: { detail?: string } }; message?: string })?.response?.data?.detail
+        || (error as { message?: string })?.message
+        || t('YouTube yüklemesi başarısız oldu.')
+      const translatedError = youtubeErrorInTurkish(String(detail))
+      setYoutubeUploadError(translatedError)
+      acToast.error({ key: 'youtube-direct-upload', content: translatedError })
+    } finally {
+      setYoutubeUploading(false)
+    }
+  }
+
   const launchCreator = async () => {
     if (!variant?.render_job_id || !launcherUrl || launching) return
     const renderJobId = variant.render_job_id
@@ -198,44 +366,162 @@ export default function PublishKit({ projectId, variant, job, post, onPostChange
     }
   }
   return <div className="studio-post">
-    <Dialog open={editing} onClose={() => { if (!saving) setEditing(false) }} title={t('编辑文案')} footer={<>
-      <Btn disabled={saving} onClick={() => setEditing(false)}>{t('取消')}</Btn>
-      <Btn variant="cta" loading={saving} disabled={!draft.title.trim()} onClick={() => void save()}>{t('保存')}</Btn>
-    </>}>
-      <div className="studio-post-edit">
-        <label>{t('标题')}<input className="ac-input" maxLength={100} value={draft.title} onChange={event => setDraft({ ...draft, title: event.target.value })}/></label>
-        <label>{t('简介')}<textarea className="ac-input ac-textarea" rows={4} maxLength={2000} value={draft.description} onChange={event => setDraft({ ...draft, description: event.target.value })}/></label>
-        <label>{t('话题')}<input className="ac-input" value={draft.tags} placeholder={t('话题，用空格分隔')}
-          onChange={event => setDraft({ ...draft, tags: event.target.value })}/></label>
-        {saveError && <p className="studio-error" role="alert">{t('保存失败，请稍后重试')}</p>}
-      </div>
-    </Dialog>
     <section className="studio-publish-section"><h2>{t('封面')}</h2>{preview}</section>
-    <section className="studio-publish-section"><h2>{t('发布文案')}</h2>
-      <div className="studio-post-text">
-        <h3 className="studio-post-title">{post.title}</h3>
-        {post.description && <p className="studio-post-desc">{post.description}</p>}
-        {post.tags.length > 0 && <p className="studio-post-tags" title={post.tags.map(tag => `#${tag}`).join(' ')}>{post.tags.map(tag => `#${tag}`).join(' ')}</p>}
-      </div>
+    <section className="studio-publish-section" style={{ width: '100%' }}><h2>{t('发布文案')}</h2>
+      {editing ? (
+        <div className="studio-post-edit" style={{ width: '100%' }}>
+          <label>
+            <span style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <span>{t('标题')}</span>
+              <span className="ac-mono" style={{ fontSize: 11.5, color: 'var(--ac-muted)' }}>{draft.title.length} / 100</span>
+            </span>
+            <input className="ac-input" maxLength={100} value={draft.title} onChange={event => setDraft({ ...draft, title: event.target.value })}/>
+          </label>
+          <label>{t('简介')}<textarea className="ac-input ac-textarea" rows={4} maxLength={2000} value={draft.description} onChange={event => setDraft({ ...draft, description: event.target.value })}/></label>
+          <label>{t('话题')}<input className="ac-input" value={draft.tags} placeholder={t('话题，用空格分隔')}
+            onChange={event => setDraft({ ...draft, tags: event.target.value })}/></label>
+          {saveError && <p className="studio-error" role="alert">{t('保存失败，请稍后重试')}</p>}
+          <div style={{ display: 'flex', gap: 8, marginTop: 4 }}>
+            <Btn size="sm" variant="cta" loading={saving} disabled={!draft.title.trim()} onClick={() => void save()}>{t('保存')}</Btn>
+            <Btn size="sm" disabled={saving} onClick={() => setEditing(false)}>{t('取消')}</Btn>
+          </div>
+        </div>
+      ) : (
+        <div className="studio-post-text">
+          <h3 className="studio-post-title">{post.title}</h3>
+          {post.description && <p className="studio-post-desc">{post.description}</p>}
+          {post.tags.length > 0 && <p className="studio-post-tags" title={post.tags.map(tag => `#${tag}`).join(' ')}>{post.tags.map(tag => `#${tag}`).join(' ')}</p>}
+        </div>
+      )}
       {variant && variant.status === 'completed' && (
         <div className="studio-post-lang-switch" style={{ display: 'flex', alignItems: 'center', gap: 8, margin: '8px 0 10px', flexWrap: 'wrap' }}>
-          <select
-            className="ac-input"
-            style={{ width: 160, height: 30, fontSize: 13 }}
+          <Select
+            className="ac-cal-select"
+            popupClassName="ac-cal-select-popup"
+            popupMatchSelectWidth={false}
+            style={{ width: 160 }}
             aria-label={t('文案语言')}
             disabled={regeneratingCopy}
             value={copyLanguage}
-            onChange={(e) => setCopyLanguage(e.target.value)}
-          >
-            {outputLanguages.map((lang) => (
-              <option key={lang.code} value={lang.code}>{lang.native_name}</option>
-            ))}
-          </select>
+            suffixIcon={<Icon.ChevronDown size={14} />}
+            onChange={(val) => setCopyLanguage(val)}
+            options={outputLanguages.map((lang) => ({ value: lang.code, label: lang.native_name }))}
+          />
           <Btn size="sm" variant="text" loading={regeneratingCopy} onClick={() => void regenerateCopy()}>
-            {t('按此语言重新生成文案')}
+            {t('publish.composer.regenerate_copy')}
           </Btn>
         </div>
       )}
+    {sessionReport && (
+      <section className="studio-publish-section" style={{ width: '100%' }}>
+        <h2>{t('Birleşik oturum raporu')}</h2>
+        <Btn size="sm" loading={sessionReportLoading} disabled={sessionReportLoading} onClick={() => {
+          setSessionReportLoading(true)
+          void studioApi.sessionReport(projectId).then(setSessionReport).catch(() => setSessionReport(null)).finally(() => setSessionReportLoading(false))
+        }}>{t('Raporu yenile')}</Btn>
+        <p className="studio-muted">
+          {t('Aday')}: {sessionReport.summary.candidate_count} ·
+          {t('Kalite onaylı')}: {sessionReport.summary.quality_approved_count} ·
+          {t('Render')}: {sessionReport.summary.rendered_count} ·
+          {t('Yükleme başarılı')}: {sessionReport.summary.upload_success_count} ·
+          {t('Yükleme hatalı')}: {sessionReport.summary.upload_failed_count}
+        </p>
+        {sessionReport.warnings.length > 0 && (
+          <ul>{sessionReport.warnings.map((warning, index) => <li key={index}>{warning}</li>)}</ul>
+        )}
+        {sessionReport.rendering?.speaker_timelines?.length ? (
+          <p className="studio-muted">
+            {t('Konuşmacı eşleşmesi')}: {sessionReport.rendering.speaker_timelines.filter(item => item.verified).length}
+            / {sessionReport.rendering.speaker_timelines.length} {t('yüksek güvenli klip')}
+          </p>
+        ) : null}
+        {sessionReport.rendering?.jobs?.length ? (
+          <ul>
+            {sessionReport.rendering.jobs.map(job => {
+              const face = job.qa?.checks?.find(check => check.checker === 'face')
+              const speakerCheck = job.speaker_center_verification
+              return (
+                <li key={job.job_id}>
+                  {job.title || job.job_id}: {job.status}
+                  {face ? ` · Yüz/kadraj QA: ${face.outcome} (${face.bucket})` : ` · ${t('Render sonrası yüz kontrolü bekleniyor')}`}
+                  {job.degraded_plain_render ? ` · ${t('Sade yedek çıktı')}` : ''}
+                  {speakerCheck ? ` · ${t('speakerCenter.label')}: ${speakerCheck.verified ? t('speakerCenter.verified') : speakerCheck.fallback_applied ? t('speakerCenter.safeFallback') : t('speakerCenter.needsReview')}${speakerCheck.centered_speech_share !== undefined ? ` (${Math.round(speakerCheck.centered_speech_share * 100)}%)` : ''}` : ''}
+                </li>
+              )
+            })}
+          </ul>
+        ) : null}
+      </section>
+    )}
+    {variant?.status === 'completed' && variant.render_job_id && (
+      <section className="studio-publish-section" style={{ width: '100%' }}>
+        <h2>{t('YouTube doğrudan yükleme')}</h2>
+        <p className="studio-muted">{t('Doğrudan yüklemeler YouTube Data API kotası kullanır; günlük sınır hesabınıza ve kanalınıza bağlıdır.')}</p>
+        {youtubeStatusLoading ? (
+          <p className="studio-muted">{t('YouTube bağlantı durumu kontrol ediliyor…')}</p>
+        ) : !youtubeStatus?.connected ? (
+          <div>
+            <p className="studio-muted">{t('YouTube kanal bağlantısı bulunamadı. Doğrudan yükleme için hesabınızı bağlayın.')}</p>
+            <Btn size="sm" loading={youtubeUploading} disabled={youtubeUploading} onClick={() => void reconnectYouTubeForUpload()}>
+              {t('YouTube hesabını bağla')}
+            </Btn>
+          </div>
+        ) : youtubeStatus.needs_reconnect_for_upload ? (
+          <div>
+            <p className="studio-muted">{t('Doğrudan yükleme izni eksik. YouTube hesabınızı yeniden bağlayıp video yükleme iznini onaylayın.')}</p>
+            <Btn size="sm" loading={youtubeUploading} disabled={youtubeUploading} onClick={() => void reconnectYouTubeForUpload()}>
+              {t('YouTube yükleme iznini etkinleştir')}
+            </Btn>
+          </div>
+        ) : (
+          <>
+            {youtubeCategorySuggestion?.available && (
+              <p className="studio-muted">
+                {t('Gemini kategori önerisi')}: <strong>{youtubeCategorySuggestion.category_name}</strong>
+                {youtubeCategorySuggestion.reason ? ` · ${youtubeCategorySuggestion.reason}` : ''}
+                {youtubeCategorySuggestion.confidence !== undefined ? ` · ${Math.round(youtubeCategorySuggestion.confidence * 100)}%` : ''}
+                {' · '}{t('Yüklemeden önce kategoriyi onaylayın veya değiştirin.')}
+              </p>
+            )}
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+              <Select
+                aria-label={t('YouTube kategorisi')}
+                placeholder={t('Kategori seçin')}
+                value={youtubeCategoryId || undefined}
+                onChange={value => { setYoutubeCategoryId(value); setYoutubeCategoryApproved(true) }}
+                style={{ minWidth: 210 }}
+                options={youtubeCategories.map(item => ({ value: item.id, label: item.title }))}
+                disabled={youtubeUploading}
+              />
+              <Select
+                aria-label={t('Gizlilik')}
+                value={youtubePrivacy}
+                onChange={value => setYoutubePrivacy(value)}
+                style={{ minWidth: 140 }}
+                options={[
+                  { value: 'private', label: t('Gizli') },
+                  { value: 'unlisted', label: t('Liste dışı') },
+                  { value: 'public', label: t('Herkese açık') },
+                ]}
+                disabled={youtubeUploading}
+              />
+              {youtubeCategorySuggestion?.available && !youtubeCategoryApproved && (
+                <Btn size="sm" variant="text" disabled={!youtubeCategoryId || youtubeUploading} onClick={() => setYoutubeCategoryApproved(true)}>
+                  {t('youtubeCategory.approveSuggestion')}
+                </Btn>
+              )}
+              {youtubeCategoryApproved && <span className="studio-muted">{t('youtubeCategory.approved')}</span>}
+              <Btn size="sm" variant="cta" loading={youtubeUploading} disabled={!youtubeCategoryId || !youtubeCategoryApproved || youtubeUploading} onClick={() => void uploadDirectToYouTube()}>
+                {t('YouTube’a doğrudan yükle')}
+              </Btn>
+            </div>
+            {youtubeUploading && <p className="studio-muted" role="status">{t('YouTube’a yükleniyor')}: {youtubeProgress ?? 0}%</p>}
+            {youtubeUploadError && <p className="studio-error" role="alert">{youtubeUploadError}</p>}
+            {youtubeUploadUrl && <p><a href={youtubeUploadUrl} target="_blank" rel="noreferrer">{t('Yüklenen YouTube videosunu aç')}</a></p>}
+          </>
+        )}
+      </section>
+    )}
     <div className="studio-post-actions">
       {launcherUrl && variant && (
         <Btn size="sm" variant="cta" loading={launching} onClick={() => void launchCreator()}>
@@ -252,11 +538,11 @@ export default function PublishKit({ projectId, variant, job, post, onPostChange
             data-copied={copied ? 'true' : undefined}
             onClick={() => void copy()}
           >
-            {copied ? <><Icon.Check size={13} />{t('studio.workbench.transcript_copied')}</> : t('复制发布文案')}
+            {copied ? <><Icon.Check size={13} />{t('studio.workbench.transcript_copied')}</> : t('publish.composer.copy_btn')}
           </Btn>
         )}
-      <Btn size="sm" variant="text" onClick={edit}>{t('编辑文案')}</Btn>
-      {!combined && job.status === 'completed' && <a className="studio-link" href={studioApi.kitUrl(kitPath)} download onClick={event => void exportKit(event)}>{t('导出发布包')}</a>}
+      {!editing && <Btn size="sm" variant="text" onClick={edit}>{t('publish.composer.edit_btn')}</Btn>}
+      {!combined && job.status === 'completed' && <a className="ac-btn ac-btn--sm ac-btn--text" href={studioApi.kitUrl(kitPath)} download onClick={event => void exportKit(event)}>{t('publish.composer.download_kit')}</a>}
       <span
         role="status"
         aria-live="polite"

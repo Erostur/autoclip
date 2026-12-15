@@ -135,7 +135,7 @@ test('the outro settings link opens Application and scrolls the branding control
     ui = await mount(settingsPage().default)
     assert.equal(ui.host.querySelector('nav button[aria-current="true"]').textContent, '应用')
     assert.ok(scrollTarget, 'opening the deep link scrolls to a setting')
-    assert.ok(scrollTarget.querySelector('[role="switch"][aria-label="自动添加品牌片尾"]'))
+    assert.ok(scrollTarget.querySelector('[role="switch"][aria-label="Otomatik outro ekle"]'))
     assert.equal(scrollOptions.block, 'start')
     assert.ok(parseFloat(dom.getComputedStyle(scrollTarget).scrollMarginTop) >= 64, 'the target must clear the sticky header')
   } finally {

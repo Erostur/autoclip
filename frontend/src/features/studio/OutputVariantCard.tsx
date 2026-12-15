@@ -76,13 +76,35 @@ export default function OutputVariantCard({ projectId, variant, draft, job, onRe
     setFeedbackMode(prev => (prev === 'card_dislike' ? null : 'card_dislike'))
   }
   return <article className="ac-card studio-output-card" aria-label={title}>
-    <div className="studio-variant-thumb" title={productionDetails}>{completed && variant.render_job_id ? <video className="studio-variant-video" aria-label={t('播放成片')} onPlay={() => { if (!playedRef.current) { playedRef.current = true; trackOutputPlayed(projectId, analytics) } onViewed?.() }} controls preload="metadata" poster={variant.cover ? studioApi.variantCover(projectId, variant.id) : exportPoster(projectId, job)} src={studioApi.video(projectId, variant.render_job_id)}/> : <div className="ac-variant-skel-wrap" aria-hidden="true" />}<span className="ac-tag ac-tag--tl">{platformLabel(variant.strategy_id)}</span>{duration > 0 && <span className="ac-tag ac-tag--br">{fmtDuration(duration)}</span>}{!completed && <span className="ac-tag studio-output-progress" role="status">{failed ? t('生成失败') : onDemand ? t('备选片段 · 需要时再生成') : variant.status === 'preparing' ? t('正在准备取景与包装') : job?.status === 'running' ? t('正在生成') : t('排队生成中')}</span>}</div>
+    <div className="studio-variant-thumb" title={productionDetails}>{completed && variant.render_job_id ? <video className="studio-variant-video" aria-label={t('播放成片')} onPlay={() => { if (!playedRef.current) { playedRef.current = true; trackOutputPlayed(projectId, analytics) } onViewed?.() }} controls preload="metadata" poster={variant.cover ? studioApi.variantCover(projectId, variant.id) : exportPoster(projectId, job)} src={studioApi.video(projectId, variant.render_job_id)}/> : <div className="ac-variant-skel-wrap" aria-hidden="true" />}<span className="ac-tag ac-tag--tl">{(() => { const lbl = variant.strategy_id && variant.strategy_id !== 'original' ? platformLabel(variant.strategy_id) : ''; return !lbl || lbl === t('所选平台') ? aspect : lbl })()}</span>{duration > 0 && <span className="ac-tag ac-tag--br">{fmtDuration(duration)}</span>}{!completed && <span className="ac-tag studio-output-progress" role="status">{failed ? t('生成失败') : onDemand ? t('备选片段 · 需要时再生成') : variant.status === 'preparing' ? t('正在准备取景与包装') : job?.status === 'running' ? t('正在生成') : t('排队生成中')}</span>}</div>
     <div className="ac-card-body">
       <h2 className="ac-card-title">{title}</h2>
       {metaLine && <p className="studio-result-meta">{metaLine}</p>}
+      {draft?.hook && <p className="studio-output-hint"><strong>{t('İlk 3 saniye kancası')}:</strong> {draft.hook}</p>}
+      {draft?.intro_text && <p className="studio-output-hint"><strong>{t('SEO giriş bağlamı')}:</strong> {draft.intro_text}</p>}
+      {post?.seo_research && <p className="studio-output-hint">
+        {t('SEO araştırması')}: {post.seo_research.channel_analytics_available ? t('kanal Analytics kullanıldı') : t('kanal Analytics erişilemedi')}
+        {' · '}{post.seo_research.competitor_research_available
+          ? `${post.seo_research.competitor_video_count} ${t('rakip video')} · ${post.seo_research.sampled_comment_count} ${t('örnek yorum')}`
+          : t('rakip araştırması erişilemedi')}
+        {' · '}{post.seo_research.owned_search_term_count
+          ? `${post.seo_research.owned_search_term_count} ${t('kanal arama terimi')}`
+          : t('kanal arama terimi bulunamadı')}
+        {' · '}{post.seo_research.reporting_archive_available
+          ? (post.seo_research.daily_reports_archived
+            ? `${post.seo_research.daily_reports_archived} ${t('günlük rapor arşivlendi')}`
+            : t('Reporting API ilk günlük raporu bekliyor'))
+          : t('Reporting API erişilemedi')}
+      </p>}
+      {!!(post?.search_queries?.length || post?.hashtags?.length || post?.entities?.length) && <details className="ac-disclosure">
+        <summary>{t('SEO arama sorguları ve etiketler')}</summary>
+        {post?.search_queries?.length ? <p className="studio-output-hint">{t('Arama sorguları')}: {post.search_queries.join(' · ')}</p> : null}
+        {post?.entities?.length ? <p className="studio-output-hint">{t('Bulunan kişi/program/olaylar')}: {post.entities.join(' · ')}</p> : null}
+        {post?.hashtags?.length ? <p className="studio-output-hint">{t('Hashtagler')}: {post.hashtags.map(tag => `#${tag}`).join(' ')}</p> : null}
+      </details>}
       {hasOutro && <p className="studio-output-hint">
-        {t('包含 Made with AutoClip 片尾')}{' · '}
-        <Link className="ac-link" to="/settings?section=outro">{t('设置')}</Link>
+        {t('Kanal Outro videosu eklendi')}{' · '}
+        <Link className="ac-link" to="/settings?section=outro">{t('Outro ayarları')}</Link>
       </p>}
       {draft?.fallback_origin === 'local_quick_cut' && <p className="studio-output-hint">{t('快速保底成片 · 可编辑导出')}</p>}
       {variant.trimmed_to_sec && <p className="studio-output-hint">{t('平台上限 {{seconds}} 秒，已在句子结束处截断', { seconds: variant.trimmed_to_sec })}</p>}

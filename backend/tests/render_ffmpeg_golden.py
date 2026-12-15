@@ -70,6 +70,8 @@ class _FixedTemp:
             self.path = ROOT / 'studio'
         elif prefix == 'ac-outro-':
             self.path = ROOT / 'outro'
+        elif prefix == 'ac-logo-':
+            self.path = ROOT / 'logo'
         else:
             raise AssertionError(f'unexpected temporary directory prefix: {prefix!r}')
 
@@ -112,6 +114,8 @@ def _role(argv: list[str]) -> str:
         return 'shot'
     if output.endswith('.branding.part.mp4'):
         return 'outro'
+    if output.endswith('ekran-kesiti-outro-3s.mp4') and '-loop' in argv:
+        return 'asset-generation'
     joined = ' '.join(argv)
     if output.endswith('.part.mp4') and 'scale=' in joined and '-c:v' in argv:
         return 'outro'
@@ -153,6 +157,8 @@ def capture(aspect: str, outro: bool) -> tuple[dict, dict]:
             dest.parent.mkdir(parents=True, exist_ok=True)
             dest.write_bytes(b'\x00')
         role = _role(argv)
+        if role == 'asset-generation':
+            return  # default channel assets are setup fixtures, not Studio render commands
         if role == 'other':
             raise AssertionError('unclassified ffmpeg command: ' + json.dumps(argv))
         recorded.append(argv)

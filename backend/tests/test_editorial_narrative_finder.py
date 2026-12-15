@@ -1,6 +1,8 @@
 """Unit tests for Editorial Clip Engine v2 Layer 2 (prompts, quote_aligner, narrative_finder)."""
 from __future__ import annotations
 
+import dataclasses
+
 import pytest
 
 from backend.pipeline.clip_finder import ClipFinderError, WindowSize
@@ -603,3 +605,101 @@ def test_dedupe_aligned_candidates_direct() -> None:
     deduped = dedupe_aligned_candidates([a1, a2])
     assert len(deduped) == 1
     assert deduped[0].candidate.title == "High"
+
+
+def test_malformed_narrative_shard_is_a_cache_miss(tmp_path, monkeypatch) -> None:
+    from backend.pipeline import shard_cache
+
+    specs = [
+        (0.0, 12.0, "A complete answer stays inside this row.", 0, "S1", "substantive_speech_turn", 0.2),
+    ]
+    doc = _make_doc(specs, genre="monologue_insight", language="en", total_sec=12.0)
+    malformed = NarrativeCandidate(start_row=-1, end_row=0, standalone_score=0.9)
+    malformed_payload = [dataclasses.asdict(malformed)]
+
+    def fake_load(_metadata_dir, _key, *, validate=None):
+        with pytest.raises(ValueError):
+            validate(malformed_payload)
+        return None
+
+    monkeypatch.setattr(shard_cache, "load", fake_load)
+    monkeypatch.setattr(shard_cache, "store", lambda *_args, **_kwargs: True)
+    calls = []
+
+    def fake_call(_prompt, _payload):
+        calls.append(1)
+        return {
+            "clips": [{
+                "start": 0,
+                "end": 0,
+                "start_quote": "A complete answer",
+                "end_quote": "inside this row.",
+                "arc_type": "standalone_thesis",
+                "thesis": "A complete answer",
+                "payoff_quote": "inside this row.",
+                "title": "Complete answer",
+                "reason": "The answer closes in one row.",
+                "standalone_score": 0.9,
+                "has_substantive_answer": True,
+            }]
+        }
+
+    candidates, _report = discover_narrative_candidates(
+        doc,
+        fake_call,
+        metadata_dir=tmp_path,
+        window=WindowSize(3600.0, 240.0, 70_000, "cloud"),
+    )
+    assert calls == [1]
+    assert candidates
+
+
+
+def test_narrative_discovery_receives_channel_performance_context(tmp_path, monkeypatch):
+    from backend.services import shorts_packaging
+
+    context = {
+        "available": True,
+        "top_by_retention": [{"title": "High retention topic", "average_view_percentage": 91.0}],
+        "top_by_views": [],
+        "youtube_search_terms": [{"term": "Müge Anlı son bölüm", "views": 20}],
+    }
+    monkeypatch.setattr(
+        shorts_packaging,
+        "collect_selection_performance_context",
+        lambda metadata_dir=None: context,
+    )
+    doc = _make_doc(
+        [(0.0, 12.0, "A complete answer stays inside this row.", 0, "S1", "substantive_speech_turn", 0.2)],
+        genre="monologue_insight",
+        language="en",
+        total_sec=12.0,
+    )
+    payloads = []
+
+    def fake_call(_prompt, payload):
+        payloads.append(payload)
+        return {
+            "clips": [{
+                "start": 0,
+                "end": 0,
+                "start_quote": "A complete answer",
+                "end_quote": "inside this row.",
+                "arc_type": "standalone_thesis",
+                "thesis": "A complete answer",
+                "payoff_quote": "inside this row.",
+                "title": "Complete answer",
+                "reason": "The answer closes in one row.",
+                "standalone_score": 0.9,
+                "has_substantive_answer": True,
+            }]
+        }
+
+    candidates, _report = discover_narrative_candidates(
+        doc,
+        fake_call,
+        metadata_dir=tmp_path,
+        window=WindowSize(3600.0, 240.0, 70_000, "cloud"),
+    )
+    assert candidates
+    assert payloads[0]["channel_performance_context"]["top_by_retention"][0]["title"] == "High retention topic"

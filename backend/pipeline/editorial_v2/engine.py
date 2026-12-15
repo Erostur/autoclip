@@ -29,6 +29,7 @@ def _discover_candidates(
     doc: DiscourseDocument,
     call: Callable[[str, dict[str, Any]], Any],
     *,
+    metadata_dir: Path | None = None,
     window: Any = None,
     platform_min_sec: float | None = None,
     platform_min_label: str = "",
@@ -39,6 +40,7 @@ def _discover_candidates(
     return discover_narrative_candidates(
         doc,
         call,
+        metadata_dir=metadata_dir,
         window=window,
         platform_min_sec=platform_min_sec,
         platform_min_label=platform_min_label,
@@ -74,6 +76,7 @@ def find_editorial_clips(
     aligned_candidates, discovery_report = _discover_candidates(
         doc,
         call,
+        metadata_dir=metadata_dir,
         window=window,
         platform_min_sec=platform_min_sec,
         platform_min_label=platform_min_label,
@@ -90,12 +93,25 @@ def find_editorial_clips(
         call=verify_call,
         max_clips=max_clips,
         threshold=threshold,
+        metadata_dir=metadata_dir,
     )
     verification_elapsed = round(time.monotonic() - t2, 3)
 
     all_verified = verify_report.get("all_verified_clips") or verified_clips
     step3_dicts = [clip.to_legacy_dict() for clip in all_verified]
     step4_dicts = [clip.to_legacy_dict() for clip in verified_clips]
+
+    # Growth packaging runs after the editorial closure gate. It can improve titles/hooks
+    # and attach SEO metadata, but research/API failures never discard verified clips.
+    growth_packaging_report: dict[str, Any] = {"applied": False, "reason": "not_run"}
+    try:
+        from backend.services.shorts_packaging import enrich_selected_clips
+        growth_packaging_report = enrich_selected_clips(
+            step4_dicts, verified_clips, doc, call, metadata_dir=metadata_dir
+        )
+    except Exception as packaging_error:  # noqa: BLE001 - optional enrichment must not block rendering
+        logger.warning("Shorts growth packaging skipped: %s", type(packaging_error).__name__)
+        growth_packaging_report = {"applied": False, "reason": type(packaging_error).__name__}
 
     # Build JSON-safe verification summary (omit dataclass list)
     verify_summary = {k: v for k, v in verify_report.items() if k != "all_verified_clips"}
@@ -121,7 +137,7 @@ def find_editorial_clips(
         index_elapsed_sec=index_elapsed,
         discovery_elapsed_sec=discovery_elapsed,
         verification_elapsed_sec=verification_elapsed,
-        llm_calls=int(disc_report.get("llm_calls", 0) or 0) + int(verify_summary.get("llm_batches", 0) or 0),
+        llm_calls=int(disc_report.get("llm_calls", 0) or 0) + int(verify_summary.get("llm_batches", 0) or 0) + int(growth_packaging_report.get("llm_calls", 0) or 0),
         fallback_used=bool(disc_report.get("fallback_used", False)),
     )
 
@@ -138,7 +154,8 @@ def find_editorial_clips(
                     "run_report": run_report.to_dict(),
                     "discovery": disc_report,
                     "verification": verify_summary,
-                }
+                },
+                "growth_packaging": growth_packaging_report
             },
             meta_path,
         )

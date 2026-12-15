@@ -1,8 +1,10 @@
 """Studio draft export dispatch, render fallback, error sanitization, and ffmpeg render worker."""
 
+import json
 import logging
 import re
 import uuid
+from pathlib import Path
 
 from backend.core import llm_usage, project_cancellation
 from backend.core.failure_codes import UserFacingError, user_visible_error
@@ -13,6 +15,69 @@ from backend.services.studio.models import Draft
 from backend.services.studio.templates import registry as template_registry
 
 logger = logging.getLogger("backend.services.studio.jobs")
+
+
+def _speaker_timeline_for_draft(source, draft):
+    if source is None or getattr(draft, "layout", "fit") != "crop":
+        return None
+    source = Path(source)
+    if source.parent.name != "raw":
+        return None
+    scenes = list(getattr(draft, "scenes", None) or [])
+    if not scenes:
+        return None
+    start = min(float(getattr(scene, "start", 0.0)) for scene in scenes)
+    end = max(float(getattr(scene, "end", 0.0)) for scene in scenes)
+    if end <= start:
+        return None
+    metadata = source.parent.parent / "metadata"
+    try:
+        candidates = metadata.glob("speaker_timeline_*.json")
+        for evidence in candidates:
+            try:
+                payload = json.loads(evidence.read_text(encoding="utf-8"))
+            except (OSError, ValueError, TypeError):
+                continue
+            if (
+                abs(float(payload.get("start_sec") or 0) - start) <= 0.002
+                and abs(float(payload.get("end_sec") or 0) - end) <= 0.002
+                and payload.get("verified")
+            ):
+                return payload
+    except OSError:
+        return None
+    return None
+
+
+def _verify_rendered_speaker_center(project_id, draft, job_id):
+    _j = jobs_facade()
+    source = _j.source(project_id)
+    evidence = _speaker_timeline_for_draft(source, draft)
+    if evidence is None:
+        return None
+    output = _j.store.directory(project_id) / "output" / "studio" / f"{job_id}.mp4"
+    if not output.is_file():
+        return {"available": False, "verified": False, "reason": "render_output_missing"}
+    content_duration = sum(
+        max(0.0, float(getattr(scene, "end", 0.0)) - float(getattr(scene, "start", 0.0)))
+        for scene in (getattr(draft, "scenes", None) or [])
+    )
+    from backend.services import clipsmith_speaker
+    return clipsmith_speaker.verify_rendered_center(output, content_duration)
+
+
+def _speaker_safe_full_frame_draft(draft):
+    data = draft.model_dump()
+    data["layout"] = "blur"
+    data["preserve_full_frame"] = True
+    for scene in data.get("scenes", []):
+        points = scene.get("crop_track") or []
+        scene["crop_track"] = [
+            {"start": float(point.get("start", 0.0)), "crop_x": 0.5, "mode": "fit"}
+            for point in points
+        ] or [{"start": 0.0, "crop_x": 0.5, "mode": "fit"}]
+        scene["crop_x"] = 0.5
+    return Draft.model_validate(data)
 
 
 def export(project_id, draft, *, brand_outro=False, _variant_identity=None, html_template=None, html_fallback=None, safe_area='xiaohongshu', requested_template=None, clean_source=False):
@@ -142,6 +207,10 @@ def _has_render_complexity(draft: Draft, render_kwargs: dict) -> bool:
 
 def _is_plain_fallback_eligible(error: BaseException, draft: Draft, render_kwargs: dict) -> bool:
     """Allow one degraded plain render retry when a complex clip fails for non-cancellation/non-disk reasons."""
+    if render_kwargs.get('brand_outro') and 'zorunlu kanal outrosu eklenemedi' in str(error).lower():
+        # A required channel outro is a delivery contract, not an optional visual effect.
+        # Never downgrade to a plain render that would silently omit it.
+        return False
     _j = jobs_facade()
     from backend.core.job_budget import JobDurationExceeded, budget_expired
     if isinstance(
@@ -335,6 +404,39 @@ def _render(project_id, draft, job_id, *, brand_outro=False, html_template=None,
                         result = {**result, 'warnings': warnings, 'degraded_plain_render': True}
                 else:
                     raise
+        speaker_check = None
+        if not (isinstance(result, dict) and result.get("degraded_plain_render")):
+            speaker_check = _verify_rendered_speaker_center(project_id, draft, job_id)
+        if speaker_check is not None:
+            if not (speaker_check.get("available") and speaker_check.get("verified")):
+                logger.warning(
+                    "Post-render speaker centre check unavailable or failed; retrying with full-frame layout (%s)",
+                    speaker_check.get("centered_speech_share"),
+                )
+                safe_draft = _speaker_safe_full_frame_draft(draft)
+                result = _j.render_draft(
+                    project_id, _j.source(project_id), safe_draft, job_id, report_progress,
+                    **render_kwargs,
+                )
+                draft = safe_draft
+                speaker_check = {
+                    **speaker_check,
+                    "fallback_applied": True,
+                    "fallback_layout": "blur",
+                    "fallback_reason": (
+                        "post_render_check_unavailable"
+                        if not speaker_check.get("available") else "speaker_not_centered"
+                    ),
+                }
+                if isinstance(result, dict):
+                    warnings = list(result.get("warnings") or [])
+                    note = "Konuşmacı kadrajı doğrulanamadı; güvenli tam-kare görünüm uygulandı."
+                    if note not in warnings:
+                        warnings.append(note)
+                    result = {**result, "warnings": warnings}
+            if isinstance(result, dict):
+                result = {**result, "speaker_center_verification": speaker_check}
+
         elapsed = round((_j.monotonic() - started) * 1000)
         if (
             getattr(draft, 'aspect', None) in ('portrait', 'landscape', 'original')

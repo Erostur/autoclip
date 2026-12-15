@@ -122,9 +122,10 @@ export interface HookHighlight {
 export interface HookPackage {
   variants: HookVariant[]
   highlights: HookHighlight[]
+  intro_text?: string
 }
 export interface Draft {
-  id: string; title: string; hook: string; scenes: Scene[]; language: Language
+  id: string; title: string; hook: string; intro_text?: string; scenes: Scene[]; language: Language
   aspect: 'original' | 'portrait' | 'landscape'; layout: 'fit' | 'crop' | 'blur' | 'window'
   crop_x?: number; title_style?: 'plain' | 'impact' | 'card' | 'comic' | 'neon' | 'arena' | 'editorial' | 'pixel' | 'frosted'
   title_template_version?: 1 | 2 | 3 | 4 | 5 | 6; title_motion?: boolean; title_scale?: number; title_y?: number; title_accent?: string | null
@@ -171,7 +172,7 @@ export interface OutputVariant {
   cover_job?: { job_id: string; status: 'queued' | 'running' | 'completed' | 'failed'; error?: string } | null
   qa?: QaReport | null
 }
-export interface PostCopy { title: string; description: string; tags: string[]; language?: AudienceLanguage | null }
+export interface PostCopy { title: string; description: string; tags: string[]; search_queries?: string[]; entities?: string[]; hashtags?: string[]; language?: AudienceLanguage | null; seo_research?: { channel_analytics_available: boolean; competitor_research_available: boolean; competitor_video_count: number; sampled_comment_count: number; owned_search_term_count?: number; reporting_archive_available?: boolean; daily_reports_archived?: number; search_volume: 'not_measured' } }
 export interface GenerationState {
   requested_platforms: string[]; branding: { outro_enabled: boolean; outro_version: string }
   auto_start: boolean; status: 'screening' | 'awaiting_confirmation' | 'production' | 'rendering' | 'completed' | 'partial' | 'failed'; not_redone_failed_count?: number; attempt_id?: string

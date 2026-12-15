@@ -2,7 +2,7 @@
 import pytest
 
 from backend.pipeline import clip_finder
-from backend.pipeline.quality import to_srt_time
+from backend.pipeline.quality import profile_for, select_clips, to_srt_time
 
 
 def _entries(minutes: float, row_sec: float = 5.0):
@@ -25,8 +25,8 @@ def test_clips_come_back_in_the_legacy_titled_shape(tmp_path):
 
     def call(prompt, data):
         sent.append((prompt, data))
-        return {'clips': [{'start': 10, 'end': 40, 'title': '好的投资人像飞行教练', 'reason': '比喻精准，一句话讲透投资人的价值', 'score': 0.9},
-                          {'start': 60, 'end': 95, 'title': '第二段', 'reason': '理由', 'score': 0.8},
+        return {'clips': [{'start': 10, 'end': 25, 'title': '好的投资人像飞行教练', 'reason': '比喻精准，一句话讲透投资人的价值', 'score': 0.9},
+                          {'start': 60, 'end': 75, 'title': '第二段', 'reason': '理由', 'score': 0.8},
                           {'start': 5, 'end': 3, 'title': '倒序无效', 'score': 0.9},
                           {'start': 100, 'end': 101, 'title': '太短', 'score': 0.9}]}
 
@@ -70,3 +70,25 @@ def test_a_bad_response_is_retried_with_the_reason_then_fails_for_fallback():
     with pytest.raises(clip_finder.ClipFinderError):
         clip_finder.find_clips(_entries(12), broken, threshold=0.7)
     assert len(sent) == 2 and 'previous_error' in sent[1]
+
+
+def test_shorts_keep_the_full_quality_approved_set_and_use_the_60_to_90_second_body_range():
+    profile = clip_finder.short_video_profile(profile_for(60 * 60))
+    assert profile.min_clip_sec == pytest.approx(57.2)
+    assert profile.target_clip_sec == (65.0, 82.0)
+    assert profile.max_clip_sec == pytest.approx(85.3)
+    assert profile.topics_hint == (15, 15)
+    assert profile.min_keep == 0
+    assert profile.max_clips is None
+    assert "目标提取 15 个片段" in profile.prompt_hint()
+    assert "不要补入低分片段" in profile.prompt_hint()
+
+    scored = [
+        {"id": str(i), "final_score": 0.9, "start_time": i * 90, "end_time": i * 90 + 70}
+        for i in range(20)
+    ]
+    selected, report = select_clips(scored, threshold=0.7, profile=profile)
+    assert len(selected) == 20
+    assert report["truncated"] == 0
+    assert report["fallback_selected"] == 0
+    assert report["max_clips"] is None

@@ -46,14 +46,20 @@ CJK = re.compile(r'[\u4e00-\u9fff]')
 
 
 def short_video_profile(profile: DurationProfile) -> DurationProfile:
-    """Clip lengths for short-video platforms.
+    """ClipSmith-compatible Shorts range; the separately appended 3 s outro is not selection time.
 
-    The legacy long-video tier (90 s minimum, 2–6 min target) was a podcast-clip rule; padding a
-    60 s answer to 90 s drags in the next question. Short sources keep their own tighter tier.
+    Keep every clip that passes the quality threshold. A target count is advisory only:
+    no minimum-score backfill and no hard 6/10/15 clip cap.
     """
-    if profile.tier == 'short':
-        return profile
-    return dataclasses.replace(profile, min_clip_sec=60, target_clip_sec=(90, 180), max_clip_sec=300)
+    return dataclasses.replace(
+        profile,
+        min_clip_sec=57.2,
+        target_clip_sec=(65.0, 82.0),
+        max_clip_sec=85.3,
+        topics_hint=(15, 15),
+        min_keep=0,
+        max_clips=None,
+    )
 
 
 class ClipFinderError(RuntimeError):
@@ -423,16 +429,25 @@ def find_clips(srt_entries: list[dict[str, Any]], call, *, threshold: float, met
 
     `window` defaults to `window_size()` (smaller windows for local models)."""
     from .concurrency import map_chunks
+    from . import shard_cache
+    call, cache_route = shard_cache.pin_call_route(call)
     rows = [{'start': to_seconds(e['start_time']), 'end': to_seconds(e['end_time']), 'text': str(e.get('text') or '').strip()}
             for e in srt_entries if str(e.get('text') or '').strip()]
     if not rows:
         raise ClipFinderError('字幕为空')
     from backend.core.job_budget import adapt_clip_job_for_duration, touch_clip_job_progress
-    profile = short_video_profile(profile_from_srt(srt_entries))
+    short_profile = short_video_profile(profile_from_srt(srt_entries))
+    profile = short_profile
+    # A separately requested long-form platform may require one longer anchor clip.
+    # Keep the ordinary Shorts target range in the model prompt, but allow that explicit
+    # exception through parsing, refinement and selection instead of rejecting it as overlong.
+    if platform_min_sec and platform_min_sec > profile.max_clip_sec:
+        profile = dataclasses.replace(profile, max_clip_sec=max(profile.max_clip_sec, float(platform_min_sec) * 1.25))
     total = max(rows[-1]['end'] - rows[0]['start'], 1.0)
     adapt_clip_job_for_duration(total)
     window = window or window_size()
     spans = windows(rows, window)
+    span_index = {span: index for index, span in enumerate(spans)}
     stopped = threading.Event()
     failures: list[Exception] = []
     failure_lock = threading.Lock()
@@ -486,18 +501,55 @@ def find_clips(srt_entries: list[dict[str, Any]], call, *, threshold: float, met
         first, last = span
         share = min(1.0, (rows[last]['end'] - rows[first]['start']) / total)
         count_lo, count_hi = _window_count(profile, share)
-        prompt = PROMPT.format(min_sec=profile.min_clip_sec, max_sec=profile.max_clip_sec, target_lo=profile.target_clip_sec[0],
+        prompt = PROMPT.format(min_sec=short_profile.min_clip_sec, max_sec=short_profile.max_clip_sec, target_lo=short_profile.target_clip_sec[0],
                                target_hi=profile.target_clip_sec[1], count_lo=count_lo, count_hi=count_hi,
                                long_rule=_platform_rule(platform_min_sec, platform_min_label))
         minimal_prompt = MINIMAL_PROMPT.format(
-            min_sec=profile.min_clip_sec,
-            max_sec=profile.max_clip_sec,
+            min_sec=short_profile.min_clip_sec,
+            max_sec=short_profile.max_clip_sec,
             count_lo=count_lo,
             count_hi=count_hi,
             long_rule=_platform_rule(platform_min_sec, platform_min_label),
         )
         active_prompt = prompt
         payload = {'rows': '\n'.join(f"{i}|{_clock(rows[i]['start'])}|{rows[i]['text']}" for i in range(first, last + 1))}
+        cache_generation = shard_cache.generation(metadata_dir) if metadata_dir is not None else None
+        logical_key = shard_cache.make_key(
+            engine='legacy_clip',
+            engine_version=1,
+            source=rows,
+            prompt=active_prompt,
+            payload=payload,
+            window={
+                'index': span_index.get(span, -1),
+                'first_row': first,
+                'last_row': last,
+                'content_hash': shard_cache.digest(rows[first:last + 1]),
+            },
+            route=cache_route,
+            generation=cache_generation,
+        )
+
+        def cached_validate(value):
+            if not isinstance(value, list):
+                raise ValueError('cached clip result is not a list')
+            return _parse(
+                json.dumps(value, ensure_ascii=False),
+                first,
+                last,
+                rows,
+                profile,
+            )
+
+        if metadata_dir is not None:
+            cached_window = shard_cache.load(
+                metadata_dir,
+                logical_key,
+                validate=cached_validate,
+            )
+            if cached_window is not None:
+                touch_clip_job_progress()
+                return cached_window
         format_attempts = 0
         transport_retries = 0
         while True:
@@ -512,6 +564,13 @@ def find_clips(srt_entries: list[dict[str, Any]], call, *, threshold: float, met
                     raw = call(active_prompt, payload)
                 try:
                     parsed_window = _parse(raw, first, last, rows, profile)
+                    if metadata_dir is not None:
+                        shard_cache.store(
+                            metadata_dir,
+                            logical_key,
+                            parsed_window,
+                            validate=cached_validate,
+                        )
                     touch_clip_job_progress()
                     return parsed_window
                 except ValueError as error:
@@ -548,9 +607,6 @@ def find_clips(srt_entries: list[dict[str, Any]], call, *, threshold: float, met
                     return None
                 if not info.retryable:
                     raise
-                if info.error_type.value == 'rate_limited':
-                    from .concurrency import note_rate_limited
-                    note_rate_limited()
                 if transport_retries >= max_transport_retries:
                     if multi_window or depth > 0:
                         logger.warning('Clip finder window %s-%s exhausted transient retries; dropping window only', first, last)

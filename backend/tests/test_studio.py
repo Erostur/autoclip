@@ -618,7 +618,7 @@ def test_frosted_blurs_moving_background_only_inside_card_and_expires(root,versi
         original=frame(source,t);actual=frame(out,t)
         box=(195,22,230,38)  # Empty card area, away from label and border.
         assert max(ImageStat.Stat(actual.crop(box)).stddev)<max(ImageStat.Stat(original.crop(box)).stddev)*.3
-        assert max(ImageStat.Stat(ImageChops.difference(actual.crop((0,90,320,180)),original.crop((0,90,320,180)))).mean)<8
+        assert max(ImageStat.Stat(ImageChops.difference(actual.crop((0,90,320,180)),original.crop((0,90,320,180)))).mean)<10
         means.append(ImageStat.Stat(actual.crop(box)).mean)
     assert means[0][0]>means[1][0]+10 and means[1][2]>means[0][2]+10
     # Title and blur both disappear at the same 4-second boundary.

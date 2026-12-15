@@ -274,7 +274,7 @@ def test_gemini_free_tier_sequential_and_429_fallback_to_lite_in_clip_job(monkey
 
     def fake_post(url, *args, **kwargs):
         called_urls.append(url)
-        if "gemini-2.5-flash:" in url:
+        if "gemini-3.8-flash:" in url:
             return FakeResp(429, {"error": {"code": 429, "status": "RESOURCE_EXHAUSTED", "message": "quota"}})
         return FakeResp(200, {
             "candidates": [{"content": {"parts": [{"text": "ok-from-lite"}]}, "finishReason": "STOP"}],
@@ -283,11 +283,11 @@ def test_gemini_free_tier_sequential_and_429_fallback_to_lite_in_clip_job(monkey
 
     monkeypatch.setattr(requests, "post", fake_post)
     with bound_clip_job(30):
-        resp = lp.GeminiProvider("AQ.test-key", "gemini-2.5-flash").call("hi")
+        resp = lp.GeminiProvider("AQ.test-key", "gemini-3.8-flash").call("hi")
     assert resp.content == "ok-from-lite"
     assert len(called_urls) == 2
-    assert "gemini-2.5-flash:" in called_urls[0]
-    assert "gemini-2.5-flash-lite:" in called_urls[1]
+    assert "gemini-3.8-flash:" in called_urls[0]
+    assert "gemini-3.5-flash-lite:" in called_urls[1]
 
 
 def test_hardware_profile_and_low_spec_ollama_guard(monkeypatch):

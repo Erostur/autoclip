@@ -40,6 +40,7 @@ def test_gemini_live_models_promote_gemini_4_and_38_ahead_of_retired_25_flash():
     live = [
         "gemini-2.5-flash",
         "gemini-3.8-flash",
+        "gemini-3.7-flash",
         "gemini-3.8-flash-tts",
         "gemini-4-argon",
         "gemini-4-carbon",
@@ -52,7 +53,8 @@ def test_gemini_live_models_promote_gemini_4_and_38_ahead_of_retired_25_flash():
     assert rec["analysis"][0].startswith("gemini-4-")
     assert "gemini-4-hydrogen" in rec["analysis"][:3]
     assert "gemini-3.8-flash" in rec["analysis"]
-    assert rec["analysis"].index("gemini-3.8-flash") < rec["analysis"].index("gemini-2.5-flash")
+    assert "gemini-2.5-flash" not in rec["analysis"]  # retired model is not advertised for new API keys
+    assert rec["analysis"].index("gemini-3.8-flash") < rec["analysis"].index("gemini-3.7-flash")
     assert "gemini-3.8-flash-tts" not in rec["analysis"]
     assert "gemini-4-live" not in rec["analysis"]
     assert "gemma-4-31b-it" not in rec["analysis"]

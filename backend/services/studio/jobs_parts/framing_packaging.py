@@ -1,7 +1,11 @@
 """Studio speaker framing, layout, audience titles, posts, cover design, AI covers, and packaging."""
 
+import hashlib
+import json
 import logging
 import uuid
+import time
+from pathlib import Path
 
 from backend.core import llm_usage, project_cancellation
 from backend.core.sentry_setup import studio_error_code
@@ -39,18 +43,139 @@ def _speaker_framing(value, video, *, window=None, wait_sec=120, scans=None, cue
         return _j._local_speaker_framing(value, video, window=window, wait_sec=wait_sec, scans=scans, cues=cues)
 
 
+def _persist_speaker_timeline(video, timeline):
+    """Keep a project-local, content-only evidence record for the session report."""
+    try:
+        source = Path(video)
+        if source.parent.name != 'raw':
+            return
+        metadata = source.parent.parent / 'metadata'
+        metadata.mkdir(parents=True, exist_ok=True)
+        payload = {
+            'generated_at': time.time(),
+            'provider': 'Gemini API',
+            'model': timeline.get('model'),
+            'verified': bool(timeline.get('verified')),
+            'trusted_coverage': timeline.get('trusted_coverage'),
+            'confidence_threshold': timeline.get('confidence_threshold', 0.82),
+            'analysis_seconds': timeline.get('analysis_seconds'),
+            'segments': timeline.get('segments') or [],
+        }
+        start_ms = int(round(float(timeline.get('start_sec') or 0) * 1000))
+        end_ms = int(round(float(timeline.get('end_sec') or 0) * 1000))
+        payload['start_sec'] = timeline.get('start_sec')
+        payload['end_sec'] = timeline.get('end_sec')
+        target = metadata / f'speaker_timeline_{start_ms}_{end_ms}.json'
+        temporary = target.with_suffix('.json.part')
+        temporary.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding='utf-8')
+        temporary.replace(target)
+    except OSError as error:
+        logger.warning('Speaker timeline evidence could not be saved: %s', type(error).__name__)
+
+
+def _gemini_speaker_scenes(value, video, *, window, info, scans):
+    """Build crop/fit tracks from Gemini's synchronized audio-video speaker timeline."""
+    from backend.services.studio import framing
+    from backend.services import clipsmith_speaker
+
+    scene_rows = value.get('scenes') or []
+    if not scene_rows:
+        return None, 'unavailable'
+    clip_start = min(float(scene['start']) for scene in scene_rows)
+    clip_end = max(float(scene['end']) for scene in scene_rows)
+    cache_key = ('gemini_speaker_timeline', str(video), round(clip_start, 3), round(clip_end, 3))
+    if scans is not None and cache_key in scans:
+        timeline = scans[cache_key]
+    else:
+        timeline = clipsmith_speaker.analyze(video, clip_start, clip_end, Path(video).parent)
+        if scans is not None:
+            scans[cache_key] = timeline
+    if not timeline.get('available'):
+        return None, 'unavailable'
+    _persist_speaker_timeline(video, timeline)
+    if not timeline.get('verified'):
+        logger.warning(
+            'Gemini speaker timeline below confidence coverage threshold: coverage=%s',
+            timeline.get('trusted_coverage'),
+        )
+        return None, 'uncertain'
+
+    out_w, out_h = window or (1080, 1920)
+    fraction = framing.window_fraction(int(info['width']), int(info['height']), int(out_w), int(out_h))
+    centers = {'left': 0.25, 'center': 0.5, 'right': 0.75}
+    segments = timeline.get('segments') or []
+    output = []
+    any_crop = False
+    for scene in scene_rows:
+        scene_start, scene_end = float(scene['start']), float(scene['end'])
+        cursor = scene_start
+        points = []
+        for segment in segments:
+            absolute_start = clip_start + float(segment.get('start_sec') or 0)
+            absolute_end = clip_start + float(segment.get('end_sec') or 0)
+            start = max(scene_start, cursor, absolute_start)
+            end = min(scene_end, absolute_end)
+            if end <= start:
+                continue
+            if start > cursor + 0.01:
+                points.append({'start': round(cursor - scene_start, 2), 'crop_x': 0.5, 'mode': 'fit'})
+            position = segment.get('position')
+            confidence = float(segment.get('confidence') or 0)
+            if confidence >= 0.82 and position in centers:
+                crop_x = framing.crop_x_for_center(centers[position], fraction)
+                mode = 'crop'
+                any_crop = True
+            else:
+                crop_x, mode = 0.5, 'fit'
+            points.append({'start': round(start - scene_start, 2), 'crop_x': round(crop_x, 4), 'mode': mode})
+            cursor = end
+        if cursor < scene_end - 0.01:
+            points.append({'start': round(max(0.0, cursor - scene_start), 2), 'crop_x': 0.5, 'mode': 'fit'})
+        if not points:
+            points = [{'start': 0.0, 'crop_x': 0.5, 'mode': 'fit'}]
+        if points[0]['start'] > 0:
+            points.insert(0, {'start': 0.0, 'crop_x': 0.5, 'mode': 'fit'})
+        points = framing.merge_points(points)
+        output.append({
+            **scene,
+            'crop_x': points[0]['crop_x'],
+            'crop_track': points,
+            'framing_source': 'auto',
+            'framing_adjusted': False,
+        })
+    if not any_crop:
+        return None, 'full_frame'
+    logger.info(
+        'Gemini audio-video speaker framing accepted: model=%s coverage=%s intervals=%d',
+        timeline.get('model'), timeline.get('trusted_coverage'), len(segments),
+    )
+    return output, 'speaker'
+
+
 def _local_speaker_framing(value, video, *, window, wait_sec, scans, cues):
     _j = jobs_facade()
     from backend.services.studio import framing
+    from backend.services.publish_export import _probe
+    info = _probe(video)
+    if not info.get('width') or not info.get('height'):
+        return None, 'full_frame'
+
+    # Prefer Gemini's synchronized audio/video speaker timeline. If Gemini is not configured
+    # or unavailable, retain the existing local YuNet/OpenCV tracking path. A low-confidence
+    # Gemini result deliberately falls back to a wide frame rather than guessing.
+    gemini_scenes, gemini_status = _gemini_speaker_scenes(
+        value, video, window=window, info=info, scans=scans,
+    )
+    if gemini_status == 'speaker':
+        return gemini_scenes, 'speaker'
+    if gemini_status == 'uncertain':
+        return None, 'full_frame'
+
     deadline = _j.monotonic() + wait_sec
     while not framing.is_installed() and framing.get_status().get('status') == 'installing' and _j.monotonic() < deadline:
         _j.sleep(2)
     if not framing.is_installed():
         return None, 'full_frame_pending'
-    from backend.services.publish_export import _probe
-    info = _probe(video)
-    if not info.get('width') or not info.get('height'):
-        return None, 'full_frame'
     draft = Draft.model_validate({**value, 'aspect': 'portrait', 'layout': 'crop'})
     # Detection does not depend on the window: one pass serves the interview and podcast crops.
     key = tuple((scene.start, scene.end) for scene in draft.scenes)
@@ -64,7 +189,7 @@ def _local_speaker_framing(value, video, *, window, wait_sec, scans, cues):
             detected = framing.scan_speakers(video, draft.scenes)
         except (JobStopped, ProjectDeleted, ServiceRestarted):
             raise
-        except Exception as error:  # noqa: BLE001 - Wave 2 2-6: framing crash/timeout degrades to full frame
+        except Exception as error:  # noqa: BLE001 - framing crash/timeout degrades to full frame
             logger.warning('Local speaker framing failed; falling back to full frame: %s', type(error).__name__)
             return None, 'full_frame'
         if scans is None:
@@ -72,7 +197,17 @@ def _local_speaker_framing(value, video, *, window, wait_sec, scans, cues):
         scans[key] = detected
     result = framing.auto_frame(video, draft, int(info['width']), int(info['height']), window=window, scans=scans[key], cues=cues)
     tracks = {scene['id']: scene for scene in result['scenes']}
-    if not any(scene.get('faces') for scene in result['scenes']):
+    face_counts = [
+        len(faces) if isinstance(faces := (scene.get('faces') or []), (list, tuple, set, dict)) else int(faces)
+        for scene in result['scenes']
+    ]
+    if not any(face_counts):
+        return None, 'full_frame'
+    if any(count > 1 for count in face_counts):
+        # Without Gemini audio/video evidence, never guess which of several visible people is speaking.
+        logger.warning('Multiple visible faces without Gemini speaker evidence; using a wide frame.')
+        return None, 'full_frame'
+    if any(count == 0 for count in face_counts):
         return None, 'full_frame'
     scenes = [{**scene, 'crop_x': tracks[scene['id']]['crop_x'], 'crop_track': tracks[scene['id']]['crop_track'],
                'framing_source': 'auto', 'framing_adjusted': False} for scene in value['scenes']]
@@ -243,16 +378,54 @@ def _posts_for(project_id, items, cache):
         clips.setdefault(_j._content_key(value), (value, []))[1].append(strategy_id)
     completed = {}
     completed_lock = Lock()
+    research_lock = Lock()
+    try:
+        from backend.services.shorts_packaging import collect_channel_analytics
+        channel_analytics = collect_channel_analytics()
+    except Exception as error:  # noqa: BLE001 - research never blocks a render
+        channel_analytics = {"available": False, "reason": type(error).__name__}
+    competitor_cache = {}
+    research_allowed = set(list(clips.keys())[:8])
 
     def one(entry):
         key, (value, platforms) = entry
         lines = [line['text'] for line in packaging.draft_lines(cache['entries'], value['scenes'])]
         title = ((value.get('packaging') or {}).get('title_lines') and ''.join(value['packaging']['title_lines'])) or value.get('title', '')
+        # Bounded public YouTube research (one search query per clip, max 8 clips per batch).
+        research_context = {"channel_analytics": channel_analytics, "competitor_research": {"available": False, "reason": "limit_or_unavailable"}}
+        research_key = str(value.get('id') or key)
+        with research_lock:
+            cached_research = competitor_cache.get(research_key)
+        if cached_research is None and key in research_allowed:
+            try:
+                from backend.services.shorts_packaging import collect_competitor_research
+                cached_research = collect_competitor_research(title, ' '.join(lines))
+            except Exception as error:  # noqa: BLE001
+                cached_research = {"available": False, "reason": type(error).__name__, "videos": []}
+            with research_lock:
+                competitor_cache[research_key] = cached_research
+        if cached_research is not None:
+            research_context["competitor_research"] = cached_research
+        # Persist the actual evidence for later audit; the card shows a concise availability summary.
+        try:
+            from backend.core.path_utils import get_project_directory
+            research_dir = get_project_directory(project_id) / "seo-research"
+            research_dir.mkdir(parents=True, exist_ok=True)
+            research_key = hashlib.sha1((research_key + title).encode("utf-8")).hexdigest()[:16]
+            (research_dir / f"{research_key}.json").write_text(
+                json.dumps({"title": title, "hook": value.get("hook", ""), **research_context},
+                           ensure_ascii=False, indent=2), encoding="utf-8"
+            )
+        except Exception as error:  # noqa: BLE001 - evidence archive is best-effort
+            logger.warning('SEO research archive skipped: %s', type(error).__name__)
         posts = post_copy.build_posts(
             title,
             lines,
             platforms,
             source=cache.get('names', ''),
+            hook=value.get('hook', ''),
+            intro_text=value.get('intro_text', ''),
+            research_context=research_context,
             burned_language=cache.get('burned_language'),
             requested_language=value.get('language'),
             ui_locale=cache.get('ui_locale'),

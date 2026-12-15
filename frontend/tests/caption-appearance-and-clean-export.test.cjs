@@ -66,9 +66,10 @@ test('StudioEditor inspector uses progressive disclosure, smart batch-sync, and 
   assert.match(inspector, /data-testid="copy-full-transcript-btn"/)
 })
 
-test('EditorTopbar switches primary CTA to clean-source export when in sourcePreviewMode (#999)', () => {
+test('EditorTopbar keeps primary CTA fixed on Export MP4 and puts clean-source export in dropdown menu', () => {
   const topbar = fs.readFileSync(path.join(STUDIO_DIR, 'editor', 'EditorTopbar.tsx'), 'utf8')
-  assert.match(topbar, /sourcePreviewMode && onExportCleanSource/)
+  assert.doesNotMatch(topbar, /if \(sourcePreviewMode && onExportCleanSource\)/)
+  assert.match(topbar, /t\('导出 MP4'\)/)
   assert.match(topbar, /studio\.clean_export\.editor_cta/)
 })
 
@@ -118,7 +119,7 @@ test('all 20 UI locale files contain every new caption_appearance and clean_expo
     'studio.clean_export.download_srt',
   ]
   const files = fs.readdirSync(LOCALES_DIR).filter(f => f.endsWith('.json'))
-  assert.equal(files.length, 20)
+  assert.equal(files.length, 21)
   for (const file of files) {
     const dict = JSON.parse(fs.readFileSync(path.join(LOCALES_DIR, file), 'utf8'))
     for (const key of requiredKeys) {

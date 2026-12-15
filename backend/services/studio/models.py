@@ -273,6 +273,7 @@ class Draft(BaseModel):
     id: str = Field(pattern=r'^[a-zA-Z0-9_-]+$', max_length=100)
     title: str = Field(min_length=1, max_length=200)
     hook: str = Field(default='', max_length=120)
+    intro_text: str = Field(default='', max_length=180)
     scenes: list[Scene] = Field(min_length=1, max_length=30)
     language: Language = 'source'
     aspect: Literal['original', 'portrait', 'landscape'] = 'original'
