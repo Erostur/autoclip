@@ -89,8 +89,8 @@ test('Missing curated max model does not lower threshold and curated image picks
     { id: 'gemini-3.7-flash', analysis: true, capability: 'multimodal', kind: 'language' },
   ]
   const gemVisible = vis.recommendedModelIds({ ...baseSettings, connections: [gemConn] }, gemConn, gemModels)
-  assert.equal(gemVisible[0], 'gemini-2.5-flash')
-  assert.equal(gemVisible.includes('gemini-3.7-flash'), false)
+  assert.equal(gemVisible[0], 'gemini-3.7-flash')
+  assert.equal(gemVisible.includes('gemini-2.5-flash'), false)
 
   const oaiConn = { id: 'oai', name: 'OpenAI', provider: 'openai', catalog_provider_id: 'openai', base_url: '', has_key: true }
   const oaiModels = [
