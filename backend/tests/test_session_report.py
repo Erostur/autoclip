@@ -73,7 +73,7 @@ def test_session_report_tolerates_missing_optional_evidence(tmp_path, monkeypatc
     project_dir.mkdir()
     monkeypatch.setattr("backend.core.path_utils.get_project_directory", lambda _pid: project_dir)
     monkeypatch.setattr("backend.core.path_utils.get_data_directory", lambda: tmp_path / "data")
-    monkeypatch.setattr(studio.store, "read", lambda _pid: {})
+    monkeypatch.setattr(store, "read", lambda _pid: {})
     monkeypatch.setattr(publish_records, "list_global_records", lambda **_kwargs: [])
     report = session_report.build_session_report("project-2")
     assert report["summary"]["candidate_count"] == 0
