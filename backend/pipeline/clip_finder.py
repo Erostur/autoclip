@@ -437,6 +437,11 @@ def find_clips(srt_entries: list[dict[str, Any]], call, *, threshold: float, met
         raise ClipFinderError('字幕为空')
     from backend.core.job_budget import adapt_clip_job_for_duration, touch_clip_job_progress
     profile = short_video_profile(profile_from_srt(srt_entries))
+    # A separately requested long-form platform may require one longer anchor clip.
+    # Keep the ordinary Shorts target range unchanged, but allow that explicit exception
+    # through parsing, refinement and selection instead of rejecting it as an overlong Short.
+    if platform_min_sec and platform_min_sec > profile.max_clip_sec:
+        profile = dataclasses.replace(profile, max_clip_sec=max(profile.max_clip_sec, float(platform_min_sec) * 1.25))
     total = max(rows[-1]['end'] - rows[0]['start'], 1.0)
     adapt_clip_job_for_duration(total)
     window = window or window_size()
