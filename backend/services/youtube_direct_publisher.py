@@ -356,6 +356,29 @@ def start_publish(project_id: str, clip_id: str, *, title: str, description: str
         raise
     return {"job_id": job_id, "status": "queued", "progress": 0}
 
+
+def list_jobs(*, project_id: str | None = None) -> list[dict[str, Any]]:
+    """Return persisted direct-upload jobs, optionally scoped to one project."""
+    from backend.core.path_utils import get_data_directory
+
+    root = get_data_directory() / "publish_jobs"
+    if not root.is_dir():
+        return []
+    rows: list[dict[str, Any]] = []
+    for path in sorted(root.glob("yd_*.json")):
+        try:
+            row = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError, TypeError):
+            continue
+        if not isinstance(row, dict):
+            continue
+        if project_id is not None and str(row.get("project_id") or "") != str(project_id):
+            continue
+        rows.append(row)
+    return rows
+
+
+
 def _clip_transcript(project_id: str, clip_id: str, clip: dict[str, Any]) -> str:
     from backend.services.publish_export import _load_srt_entries
     entries = _load_srt_entries(project_id)
