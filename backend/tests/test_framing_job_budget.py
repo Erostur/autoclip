@@ -52,6 +52,7 @@ def test_local_scan_preserves_budget_for_next_model_request(clock, monkeypatch, 
 
 def test_install_wait_preserves_budget_and_keeps_its_own_deadline(clock, monkeypatch):
     monkeypatch.setattr(publish_export, '_probe', lambda _video: {'width': 1920, 'height': 1080})
+    monkeypatch.setattr('backend.services.clipsmith_speaker.analyze', lambda *_a, **_k: {'available': False})
     monkeypatch.setattr(framing, 'is_installed', lambda: False)
     monkeypatch.setattr(framing, 'get_status', lambda: {'status': 'installing'})
     with job_budget.bound_clip_job(60):
