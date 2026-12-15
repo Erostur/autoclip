@@ -113,7 +113,7 @@ def test_output_truncation_splits_window_and_html_200_classifies_bad_endpoint(mo
         llm_usage.set_last_finish_reason("stop")
         first_id = int(lines[0].split("|", 1)[0])
         last_id = int(lines[-1].split("|", 1)[0])
-        return {"clips": [{"start": first_id, "end": min(last_id, first_id + 4), "title": f"截断拆分{first_id}", "score": 0.9}]}
+        return {"clips": [{"start": first_id, "end": last_id, "title": f"截断拆分{first_id}", "score": 0.9}]}
 
     clips = clip_finder.find_clips(entries, truncated_call, threshold=0.5, window=clip_finder.CLOUD_WINDOW)
     assert len(clips) >= 2
