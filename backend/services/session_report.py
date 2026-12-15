@@ -40,7 +40,7 @@ def _safe_job(row: dict[str, Any]) -> dict[str, Any]:
 
 def build_session_report(project_id: str) -> dict[str, Any]:
     from backend.core.path_utils import get_data_directory, get_project_directory
-    from backend.services import publish_records
+    from backend.services import publish_records, youtube_direct_publisher
     from backend.services.studio import store
 
     project_dir = get_project_directory(project_id)
@@ -109,13 +109,11 @@ def build_session_report(project_id: str) -> dict[str, Any]:
     ]
 
     records = publish_records.list_global_records(project_id=project_id)
-    publish_dir = get_data_directory() / "publish_jobs"
-    direct_jobs = []
-    if publish_dir.is_dir():
-        for path in sorted(publish_dir.glob("yd_*.json")):
-            row = _read_json(path)
-            if str(row.get("project_id") or "") == str(project_id):
-                direct_jobs.append(_safe_job(row))
+    direct_jobs = [
+        _safe_job(row)
+        for row in youtube_direct_publisher.list_jobs(project_id=project_id)
+        if isinstance(row, dict)
+    ]
 
     selected = quality.get("selection") if isinstance(quality.get("selection"), dict) else {}
     candidate_count = int(selected.get("candidates") or len(titles))
