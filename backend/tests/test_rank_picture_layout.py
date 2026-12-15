@@ -28,6 +28,7 @@ def _arm(monkeypatch, drafts, *, burned=False, installed=True, portrait_style='a
     from backend.services.studio import framing
     from backend.services import publish_export
     monkeypatch.setattr(publish_export, '_probe', lambda _video: {'width': 1920, 'height': 1080})
+    monkeypatch.setattr('backend.services.clipsmith_speaker.analyze', lambda *_a, **_k: {'available': False})
     monkeypatch.setattr(framing, 'is_installed', lambda: installed)
     if speaker is not None:
         monkeypatch.setattr(jobs, '_speaker_framing', speaker)
