@@ -199,7 +199,7 @@ def test_gemini_default_model_404_fallback_and_thinking_budget():
     assert len(seen) == 2
     assert "gemini-3.8-flash" in seen[0][0]
     assert "gemini-3.5-flash-lite" in seen[1][0]
-    assert "thinkingConfig" not in (seen[1][1].get("generationConfig") or {})
+    assert (seen[1][1].get("generationConfig") or {}).get("thinkingConfig") == {"thinkingLevel": "LOW"}
 
 
 def test_ollama_thinking_disabled_and_job_budget_legacy_fallback():
