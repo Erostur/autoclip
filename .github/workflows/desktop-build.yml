@@ -45,6 +45,11 @@ on:
     tags:
       - 'v*'
 
+# Keep only the newest build for this branch/PR; older commits are superseded.
+concurrency:
+  group: desktop-build-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 # Needed by softprops/action-gh-release to create the Release and upload the
 # artifacts. Without this the default GITHUB_TOKEN is read-only and the release
 # step fails with "Resource not accessible by integration" (403).
