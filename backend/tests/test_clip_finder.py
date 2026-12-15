@@ -25,8 +25,8 @@ def test_clips_come_back_in_the_legacy_titled_shape(tmp_path):
 
     def call(prompt, data):
         sent.append((prompt, data))
-        return {'clips': [{'start': 10, 'end': 40, 'title': '好的投资人像飞行教练', 'reason': '比喻精准，一句话讲透投资人的价值', 'score': 0.9},
-                          {'start': 60, 'end': 95, 'title': '第二段', 'reason': '理由', 'score': 0.8},
+        return {'clips': [{'start': 10, 'end': 25, 'title': '好的投资人像飞行教练', 'reason': '比喻精准，一句话讲透投资人的价值', 'score': 0.9},
+                          {'start': 60, 'end': 75, 'title': '第二段', 'reason': '理由', 'score': 0.8},
                           {'start': 5, 'end': 3, 'title': '倒序无效', 'score': 0.9},
                           {'start': 100, 'end': 101, 'title': '太短', 'score': 0.9}]}
 
