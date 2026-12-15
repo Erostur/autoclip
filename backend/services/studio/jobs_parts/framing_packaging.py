@@ -197,7 +197,10 @@ def _local_speaker_framing(value, video, *, window, wait_sec, scans, cues):
         scans[key] = detected
     result = framing.auto_frame(video, draft, int(info['width']), int(info['height']), window=window, scans=scans[key], cues=cues)
     tracks = {scene['id']: scene for scene in result['scenes']}
-    face_counts = [len(scene.get('faces') or []) for scene in result['scenes']]
+    face_counts = [
+        len(faces) if isinstance(faces := (scene.get('faces') or []), (list, tuple, set, dict)) else int(faces)
+        for scene in result['scenes']
+    ]
     if not any(face_counts):
         return None, 'full_frame'
     if any(count > 1 for count in face_counts):
