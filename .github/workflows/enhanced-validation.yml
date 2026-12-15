@@ -6,6 +6,11 @@ on:
   push:
     branches: [autoclip-enhanced/v1.7.5-base, autoclip-enhanced/v1.7.5-clipsmith-transfer]
 
+# Do not leave obsolete regression suites queued after a newer commit is pushed.
+concurrency:
+  group: enhanced-validation-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
