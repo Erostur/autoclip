@@ -8,6 +8,11 @@ on:
       - main
       - master
 
+# Keep the latest PR/source-quality run; earlier commit runs cannot validate the head.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
