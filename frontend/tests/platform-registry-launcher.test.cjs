@@ -150,7 +150,7 @@ test('PublishKit renders domestic One-Click Publish Launcher for domestic platfo
     },
     '../../ui': { ...ui, Dialog: () => null },
     '../../utils/externalLinks': { openExternalLink: async (url) => { calls.opened.push(url) } },
-    './api': { studioApi: { variantCover: () => '/c.jpg', video: () => '/v.mp4', kitUrl: p => p } },
+    './api': { studioApi: { variantCover: () => '/c.jpg', video: () => '/v.mp4', kitUrl: p => p, sessionReport: async () => ({ summary: { candidate_count: 0, quality_approved_count: 0, rendered_count: 0, upload_count: 0, upload_success_count: 0, upload_failed_count: 0 }, warnings: [] }) } },
     './outputShare': { copyText: async (text) => { calls.copied.push(text); return true }, REPO_URL: 'https://example.com' },
     './nativeDownload': {
       isDesktopDownload: () => true,
