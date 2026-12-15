@@ -40,6 +40,7 @@ def test_gemini_live_models_promote_gemini_4_and_38_ahead_of_retired_25_flash():
     live = [
         "gemini-2.5-flash",
         "gemini-3.8-flash",
+        "gemini-3.7-flash",
         "gemini-3.8-flash-tts",
         "gemini-4-argon",
         "gemini-4-carbon",
