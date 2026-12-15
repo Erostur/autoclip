@@ -70,6 +70,8 @@ class _FixedTemp:
             self.path = ROOT / 'studio'
         elif prefix == 'ac-outro-':
             self.path = ROOT / 'outro'
+        elif prefix == 'ac-logo-':
+            self.path = ROOT / 'logo'
         else:
             raise AssertionError(f'unexpected temporary directory prefix: {prefix!r}')
 
