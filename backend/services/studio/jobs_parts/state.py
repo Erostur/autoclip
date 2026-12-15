@@ -151,13 +151,15 @@ def _tracked(stage):
     call. Boundaries, burned captions, post copy, packaging and render model calls
     then share that cap. A nested content-pipeline bind does not clear it.
     """
-    _j = jobs_facade()
     def wrap(fn):
         from contextlib import nullcontext
         from functools import wraps
 
         @wraps(fn)
         def run(project_id, *args, **kwargs):
+            # Resolve the facade only when a job is invoked. Import-time resolution
+            # recursively imports jobs.py when this module is loaded standalone.
+            _j = jobs_facade()
             identity = kwargs.pop('_io_receipt', None)
             from backend.core.project_cancellation import (
                 JobStopped,
