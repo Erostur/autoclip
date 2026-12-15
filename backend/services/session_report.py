@@ -39,7 +39,7 @@ def _safe_job(row: dict[str, Any]) -> dict[str, Any]:
 
 
 def build_session_report(project_id: str) -> dict[str, Any]:
-    from backend.core.path_utils import get_data_directory, get_project_directory
+    from backend.core.path_utils import get_project_directory
     from backend.services import publish_records, youtube_direct_publisher
     from backend.services.studio import store
 
