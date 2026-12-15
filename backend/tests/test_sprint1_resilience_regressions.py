@@ -97,8 +97,8 @@ def test_output_truncation_splits_window_and_html_200_classifies_bad_endpoint(mo
     entries = []
     for i in range(16):
         # Separate the two split windows enough that selection cannot merge them back together.
-        start_sec = i * 5 + (60 if i >= 8 else 0)
-        end_sec = start_sec + 4
+        start_sec = i * 10 + (120 if i >= 8 else 0)
+        end_sec = start_sec + 8
         entries.append({
             "start_time": f"00:{start_sec // 60:02d}:{start_sec % 60:02d},000",
             "end_time": f"00:{end_sec // 60:02d}:{end_sec % 60:02d},000",
