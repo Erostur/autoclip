@@ -436,10 +436,11 @@ def find_clips(srt_entries: list[dict[str, Any]], call, *, threshold: float, met
     if not rows:
         raise ClipFinderError('字幕为空')
     from backend.core.job_budget import adapt_clip_job_for_duration, touch_clip_job_progress
-    profile = short_video_profile(profile_from_srt(srt_entries))
+    short_profile = short_video_profile(profile_from_srt(srt_entries))
+    profile = short_profile
     # A separately requested long-form platform may require one longer anchor clip.
-    # Keep the ordinary Shorts target range unchanged, but allow that explicit exception
-    # through parsing, refinement and selection instead of rejecting it as an overlong Short.
+    # Keep the ordinary Shorts target range in the model prompt, but allow that explicit
+    # exception through parsing, refinement and selection instead of rejecting it as overlong.
     if platform_min_sec and platform_min_sec > profile.max_clip_sec:
         profile = dataclasses.replace(profile, max_clip_sec=max(profile.max_clip_sec, float(platform_min_sec) * 1.25))
     total = max(rows[-1]['end'] - rows[0]['start'], 1.0)
@@ -500,12 +501,12 @@ def find_clips(srt_entries: list[dict[str, Any]], call, *, threshold: float, met
         first, last = span
         share = min(1.0, (rows[last]['end'] - rows[first]['start']) / total)
         count_lo, count_hi = _window_count(profile, share)
-        prompt = PROMPT.format(min_sec=profile.min_clip_sec, max_sec=profile.max_clip_sec, target_lo=profile.target_clip_sec[0],
+        prompt = PROMPT.format(min_sec=short_profile.min_clip_sec, max_sec=short_profile.max_clip_sec, target_lo=short_profile.target_clip_sec[0],
                                target_hi=profile.target_clip_sec[1], count_lo=count_lo, count_hi=count_hi,
                                long_rule=_platform_rule(platform_min_sec, platform_min_label))
         minimal_prompt = MINIMAL_PROMPT.format(
-            min_sec=profile.min_clip_sec,
-            max_sec=profile.max_clip_sec,
+            min_sec=short_profile.min_clip_sec,
+            max_sec=short_profile.max_clip_sec,
             count_lo=count_lo,
             count_hi=count_hi,
             long_rule=_platform_rule(platform_min_sec, platform_min_label),
