@@ -26,46 +26,55 @@ function Get-InstallDir {
   return @{ Dir = $dir; Version = $key.DisplayVersion }
 }
 
-Write-Host '==> 安装上一个正式版'
-$prev = gh release view --repo $repo --json tagName -q .tagName
-gh release download $prev --repo $repo --pattern '*x64-setup.exe' --dir old --clobber
-$old = Get-ChildItem old\*x64-setup.exe | Select-Object -First 1
-$p = Start-Process $old.FullName -ArgumentList '/S' -Wait -PassThru
-if ($p.ExitCode -ne 0) { throw "旧版 $prev 安装失败: $($p.ExitCode)" }
-$install = Get-InstallDir
-Write-Host "旧版 $prev 安装到 $($install.Dir)（$($install.Version)）"
+$prev = gh release view --repo $repo --json tagName -q .tagName 2>$null
+$hasPreviousRelease = ($LASTEXITCODE -eq 0 -and -not [string]::IsNullOrWhiteSpace($prev))
+if ($hasPreviousRelease) {
+  Write-Host '==> 安装上一个正式版'
+  gh release download $prev --repo $repo --pattern '*x64-setup.exe' --dir old --clobber
+  if ($LASTEXITCODE -ne 0) { throw "旧版 $prev 安ти kurulum paketi indirilemedi" }
+  $old = Get-ChildItem old\*x64-setup.exe | Select-Object -First 1
+  if (-not $old) { throw "旧版 $prev için x64 kurulum dosyası bulunamadı" }
+  $p = Start-Process $old.FullName -ArgumentList '/S' -Wait -PassThru
+  if ($p.ExitCode -ne 0) { throw "旧版 $prev 安装失败: $($p.ExitCode)" }
+  $install = Get-InstallDir
+  Write-Host "旧版 $prev 安装到 $($install.Dir)（$($install.Version)）"
 
-Write-Host '==> 放哨兵文件：旧版后端里的过时源码，和用户数据目录里的文件'
-# 覆盖安装必须清掉旧版 resources\backend 里本版已删除的源码（RC156 Win QA #2），
-# 但不能碰 %APPDATA%\AutoClip 里的用户数据。
-$staleMarker = Join-Path $install.Dir 'resources\backend\stale_marker.py'
-Set-Content -Path $staleMarker -Value '# stale file from the previous version' -Encoding utf8
-$userData = Join-Path $env:APPDATA 'AutoClip'
-New-Item -ItemType Directory -Force -Path $userData | Out-Null
-$userMarker = Join-Path $userData 'upgrade_smoke_user_marker.txt'
-Set-Content -Path $userMarker -Value 'user data must survive the upgrade' -Encoding utf8
+  Write-Host '==> 放哨兵文件：旧版后端里的过时源码，和用户数据目录里的文件'
+  $staleMarker = Join-Path $install.Dir 'resources\backend\stale_marker.py'
+  Set-Content -Path $staleMarker -Value '# stale file from the previous version' -Encoding utf8
+  $userData = Join-Path $env:APPDATA 'AutoClip'
+  New-Item -ItemType Directory -Force -Path $userData | Out-Null
+  $userMarker = Join-Path $userData 'upgrade_smoke_user_marker.txt'
+  Set-Content -Path $userMarker -Value 'user data must survive the upgrade' -Encoding utf8
 
-Write-Host '==> 模拟旧版残留后端占住 _asyncio.pyd'
-$py = Join-Path $install.Dir 'resources\python\python.exe'
-$lock = Start-Process $py -ArgumentList '-c', '"import asyncio, time; time.sleep(900)"' -PassThru -WindowStyle Hidden
-Start-Sleep 3
-if ($lock.HasExited) { throw '模拟残留进程没起来' }
-Write-Host "残留 python.exe PID=$($lock.Id)"
+  Write-Host '==> 模拟旧版残留后端占住 _asyncio.pyd'
+  $py = Join-Path $install.Dir 'resources\python\python.exe'
+  $lock = Start-Process $py -ArgumentList '-c', '"import asyncio, time; time.sleep(900)"' -PassThru -WindowStyle Hidden
+  Start-Sleep 3
+  if ($lock.HasExited) { throw '模拟残留进程没起来' }
+  Write-Host "残留 python.exe PID=$($lock.Id)"
 
-Write-Host '==> 静默覆盖安装新包'
-$p = Start-Process (Resolve-Path $NewInstaller).Path -ArgumentList '/S' -Wait -PassThru
-if ($p.ExitCode -ne 0) { throw "覆盖安装失败: $($p.ExitCode)" }
-if (Get-Process -Id $lock.Id -ErrorAction SilentlyContinue) {
-  Stop-Process -Id $lock.Id -Force
-  throw '安装器没有结束残留的 python.exe'
+  Write-Host '==> 静默覆盖安装新包'
+  $p = Start-Process (Resolve-Path $NewInstaller).Path -ArgumentList '/S' -Wait -PassThru
+  if ($p.ExitCode -ne 0) { throw "覆盖安装失败: $($p.ExitCode)" }
+  if (Get-Process -Id $lock.Id -ErrorAction SilentlyContinue) {
+    Stop-Process -Id $lock.Id -Force
+    throw '安装器没有结束残留的 python.exe'
+  }
+  $install = Get-InstallDir
+  $marker = Join-Path $install.Dir 'resources\backend\core\local_origin_guard.py'
+  if (-not (Test-Path $marker)) { throw '覆盖安装后仍是旧文件（新版文件没写进去）' }
+  if (Test-Path $staleMarker) { throw '覆盖安装后 resources\backend 里仍有旧版残留文件' }
+  if (-not (Test-Path $userMarker)) { throw '覆盖安装删掉了 %APPDATA%\AutoClip 里的用户数据' }
+  Remove-Item $userMarker -Force
+  Write-Host "从 $prev 覆盖升级到 $($install.Version) 成功，残留进程已被安装器结束"
+} else {
+  Write-Host '==> 尚无正式版可用于覆盖升级；改为验证全新安装'
+  $p = Start-Process (Resolve-Path $NewInstaller).Path -ArgumentList '/S' -Wait -PassThru
+  if ($p.ExitCode -ne 0) { throw "全新安装失败: $($p.ExitCode)" }
+  $install = Get-InstallDir
+  Write-Host "全新安装成功: $($install.Version)（覆盖升级测试因无旧版 Release 而跳过）"
 }
-$install = Get-InstallDir
-$marker = Join-Path $install.Dir 'resources\backend\core\local_origin_guard.py'
-if (-not (Test-Path $marker)) { throw '覆盖安装后仍是旧文件（新版文件没写进去）' }
-if (Test-Path $staleMarker) { throw '覆盖安装后 resources\backend 里仍有旧版残留文件' }
-if (-not (Test-Path $userMarker)) { throw '覆盖安装删掉了 %APPDATA%\AutoClip 里的用户数据' }
-Remove-Item $userMarker -Force
-Write-Host "从 $prev 覆盖升级到 $($install.Version) 成功，残留进程已被安装器结束"
 
 Write-Host '==> 安装后运行时冒烟'
 $res = Join-Path $install.Dir 'resources'
